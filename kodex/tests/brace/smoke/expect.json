@@ -1,0 +1,13 @@
+{
+ "fmt": "42 3.14 [1, 2]",
+ "json": "{\"a\":[1,2]}",
+ "eigen": "1 2",
+ "catch2": "All tests passed",
+ "gtest": "[  PASSED  ] 1 test",
+ "doctest": "SUCCESS",
+ "cxxopts": "7",
+ "magic_enum": "RED",
+ "glm": "32",
+ "tinyxml2": "hi",
+ "expected": "5"
+}

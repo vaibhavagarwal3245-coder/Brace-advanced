@@ -11,9 +11,114 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build iOS App
-    runs-on: macos-26
+
+  # ==========================================
+  # JOB 1: LINUX SELF TESTS
+  # ==========================================
+  self-tests:
+    name: Linux Self Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip python3 nodejs
+
+      - name: Verify Xcode project exists
+        run: |
+          set -euo pipefail
+
+          PROJECT=$(find . -name '*.xcodeproj' \
+            -not -path '*/build/*' | head -1)
+
+          if [ -z "$PROJECT" ]; then
+            echo "ERROR: No Xcode project found."
+            exit 1
+          fi
+
+          echo "Found project: $PROJECT"
+
+      - name: Verify Stage 1 C++ payload
+        run: |
+          set -euo pipefail
+
+          BASE="ATHARVCode/Toolchain/cppplayground-experimental"
+
+          if [ ! -d "$BASE" ]; then
+            echo "Stage 1 payload not found at $BASE"
+            echo "Checking alternate locations..."
+
+            BASE=$(find . -type d \
+              -name cppplayground-experimental \
+              -print -quit)
+          fi
+
+          if [ -z "$BASE" ]; then
+            echo "ERROR: C++ payload missing."
+            exit 1
+          fi
+
+          test -s "$BASE/vendor/clang.wasm.gz"
+          test -s "$BASE/vendor/wasm-ld.wasm.gz"
+          test -s "$BASE/vendor/sysroot.tar.gz"
+          test -s "$BASE/js/worker.js"
+          test -s "$BASE/js/wasi.js"
+          test -s "$BASE/js/tar.js"
+          test -s "$BASE/js/stdin-channel.js"
+          test -s "$BASE/PAYLOAD-MANIFEST.md"
+
+          gzip -t "$BASE/vendor/clang.wasm.gz"
+          gzip -t "$BASE/vendor/wasm-ld.wasm.gz"
+          gzip -t "$BASE/vendor/sysroot.tar.gz"
+
+          echo "PASS: Stage 1 payload verified."
+
+      - name: Check JavaScript syntax
+        run: |
+          set -euo pipefail
+
+          BASE=$(find . -type d \
+            -name cppplayground-experimental \
+            -print -quit)
+
+          for file in \
+            "$BASE/js/worker.js" \
+            "$BASE/js/wasi.js" \
+            "$BASE/js/tar.js" \
+            "$BASE/js/stdin-channel.js"
+          do
+            node --check "$file"
+          done
+
+          echo "PASS: JavaScript syntax checks."
+
+      - name: Run project validators
+        run: |
+          set -euo pipefail
+
+          if [ -f scripts/verify_project.py ]; then
+            python3 scripts/verify_project.py
+          else
+            echo "INFO: No project validator found."
+          fi
+
+          if [ -f scripts/verify_deps.sh ]; then
+            bash scripts/verify_deps.sh
+          else
+            echo "INFO: No dependency validator found."
+          fi
+
+  # ==========================================
+  # JOB 2: MACOS IPA BUILD
+  # ==========================================
+  build-ios:
+    name: Build iOS IPA
+    needs: self-tests
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
@@ -22,86 +127,60 @@ jobs:
       - name: Select Xcode
         run: |
           set -euo pipefail
-          XCODE=$(find /Applications -maxdepth 1 \
-            -name 'Xcode*.app' -print | sort -V | tail -1)
+
+          XCODE=$(find /Applications \
+            -maxdepth 1 \
+            -name 'Xcode*.app' \
+            -print | sort -V | tail -1)
 
           if [ -z "$XCODE" ]; then
-            echo "Xcode not found"
+            echo "ERROR: Xcode not found."
             exit 1
           fi
 
-          sudo xcode-select -s "$XCODE/Contents/Developer"
+          sudo xcode-select \
+            -s "$XCODE/Contents/Developer"
+
           xcodebuild -version
 
-      - name: Locate Xcode project
+      - name: Locate Brace project
         id: project
         run: |
           set -euo pipefail
 
-          PROJECT=$(find . -name '*.xcodeproj' \
+          PROJECT=$(find . -name 'ATHARVCode.xcodeproj' \
             -not -path '*/build/*' | head -1)
 
           if [ -z "$PROJECT" ]; then
-            echo "No Xcode project found."
-            find . -maxdepth 4 -type f | head -200
+            echo "ERROR: ATHARVCode.xcodeproj not found."
             exit 1
           fi
 
           echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
           echo "Found: $PROJECT"
 
-      - name: Detect build scheme
-        id: scheme
-        run: |
-          set -euo pipefail
-
-          PROJECT="${{ steps.project.outputs.project }}"
-
-          xcodebuild -list -json -project "$PROJECT" \
-            > schemes.json
-
-          SCHEME=$(python3 - <<'PY'
-          import json
-          with open("schemes.json") as f:
-              data = json.load(f)
-          schemes = data.get("project", {}).get("schemes", [])
-          if not schemes:
-              raise SystemExit("No shared Xcode schemes found.")
-          print(schemes[0])
-          PY
-          )
-
-          echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
-          echo "Using scheme: $SCHEME"
-
-      - name: Run optional project checks
-        run: |
-          set -euo pipefail
-
-          if [ -f scripts/verify_project.py ]; then
-            python3 scripts/verify_project.py
-          else
-            echo "No verify_project.py found; skipping."
-          fi
-
-          if [ -f scripts/verify_deps.sh ]; then
-            bash scripts/verify_deps.sh
-          else
-            echo "No verify_deps.sh found; skipping."
-          fi
-  
-      - name: Prepare Python XCFramework
+      - name: Prepare Python dependency
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Looking for Python dependency script..."
+          EXPECTED="kodex/Python.xcframework"
+
+          mkdir -p kodex
+
+          if [ -d "$EXPECTED" ]; then
+            echo "Python framework already exists."
+            exit 0
+          fi
+
+          echo "Searching for Python fetch script..."
 
           SCRIPT=""
 
           for candidate in \
             scripts/fetch_python.sh \
-            kodex/scripts/fetch_python.sh
+            kodex/scripts/fetch_python.sh \
+            ATHARVCode/scripts/fetch_python.sh
           do
             if [ -f "$candidate" ]; then
               SCRIPT="$candidate"
@@ -116,30 +195,32 @@ jobs:
             echo "No Python fetch script found."
           fi
 
-          echo "Searching for Python.xcframework..."
+          if [ ! -d "$EXPECTED" ]; then
+            SOURCE=$(find . -type d \
+              -name Python.xcframework \
+              -not -path '*/build/*' \
+              -print -quit)
 
-          SOURCE=$(find . -type d \
-            -name Python.xcframework \
-            -not -path './build/*' \
-            -print -quit)
+            if [ -n "$SOURCE" ]; then
+              cp -R "$SOURCE" "$EXPECTED"
+            fi
+          fi
 
-          if [ -z "$SOURCE" ]; then
-            echo "Python.xcframework was not generated."
-            echo "Check the Python dependency download script."
+          if [ ! -d "$EXPECTED" ]; then
+            echo "ERROR: Python.xcframework is missing."
+            echo "Expected: $EXPECTED"
+            echo "The Python dependency must be generated or supplied."
             exit 1
           fi
 
-          mkdir -p kodex
-          if [ "$SOURCE" != "./kodex/Python.xcframework" ]; then
-            rm -rf kodex/Python.xcframework
-            cp -R "$SOURCE" kodex/Python.xcframework
-          fi
+          echo "Python framework found."
 
-          test -d kodex/Python.xcframework
-          echo "Python framework prepared."
+      - name: List Xcode schemes
+        run: |
+          xcodebuild -list \
+            -project "${{ steps.project.outputs.project }}"
 
-
-      - name: Build for iOS
+      - name: Build Brace
         run: |
           set -o pipefail
 
@@ -147,7 +228,7 @@ jobs:
 
           xcodebuild \
             -project "${{ steps.project.outputs.project }}" \
-            -scheme "${{ steps.scheme.outputs.scheme }}" \
+            -scheme ATHARVCode \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -155,7 +236,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build 2>&1 | tee build/build.log
 
-      - name: Package IPA
+      - name: Locate compiled application
+        id: app
         run: |
           set -euo pipefail
 
@@ -163,19 +245,31 @@ jobs:
             -type d -name '*.app' | head -1)
 
           if [ -z "$APP" ]; then
-            echo "No compiled .app found."
+            echo "ERROR: Compiled app not found."
             exit 1
           fi
 
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
+          echo "Found: $APP"
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+
           mkdir -p build/Payload
-          cp -R "$APP" build/Payload/
+
+          cp -R "${{ steps.app.outputs.app }}" \
+            build/Payload/
 
           cd build
+
           zip -qry Brace-unsigned.ipa Payload
 
           test -s Brace-unsigned.ipa
 
-      - name: Upload IPA
+          echo "IPA created successfully."
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: Brace-iOS-IPA
@@ -183,10 +277,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload build log
+      - name: Upload build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Brace-build-logs
+          name: Brace-Build-Logs
           path: build/build.log
           if-no-files-found: ignore

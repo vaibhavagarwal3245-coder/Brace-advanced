@@ -1,4 +1,3 @@
-
 name: Build Brace IPA
 
 on:
@@ -214,6 +213,25 @@ jobs:
           fi
 
           echo "Python framework found."
+      - name: Build WAMR
+        run: |
+          set -euo pipefail
+          bash kodex/scripts/build_wamr.sh
+
+          if [ -d kodex/build/wamr-src/.git ]; then
+            test "$(git -C kodex/build/wamr-src rev-parse HEAD)" = \
+              "25bd7eb63e828e4bd242cc9b38d260b4b31c6605"
+          fi
+
+          test -s kodex/Vendor/wamr/include/wasm_export.h
+          test -s kodex/Vendor/wamr/iphoneos/libvmlib.a
+
+      - name: Fetch Clang toolchain
+        run: |
+          set -euo pipefail
+          bash kodex/scripts/fetch_clang_toolchain.sh
+          test -s kodex/ATHARVCode/Toolchain/clang/gen/bundle.js
+
       - name: Diagnose WAMR dependency
         run: |
           echo "Searching for wasm_export.h..."

@@ -1,0 +1,40 @@
+
+name: Extract Kodex Fixed
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check ZIP
+        run: |
+          test -f Kodex-fixed.zip
+          unzip -tq Kodex-fixed.zip
+
+      - name: Extract Kodex
+        run: |
+          unzip -oq Kodex-fixed.zip -d .
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          git reset -- Kodex-fixed.zip
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Extract Kodex fixed source"
+            git push
+          else
+            echo "No new files to commit."
+          fi

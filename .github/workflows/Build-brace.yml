@@ -1,0 +1,143 @@
+
+name: Build Brace IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build iOS App
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          XCODE=$(find /Applications -maxdepth 1 \
+            -name 'Xcode*.app' -print | sort -V | tail -1)
+
+          if [ -z "$XCODE" ]; then
+            echo "Xcode not found"
+            exit 1
+          fi
+
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Locate Xcode project
+        id: project
+        run: |
+          set -euo pipefail
+
+          PROJECT=$(find . -name '*.xcodeproj' \
+            -not -path '*/build/*' | head -1)
+
+          if [ -z "$PROJECT" ]; then
+            echo "No Xcode project found."
+            find . -maxdepth 4 -type f | head -200
+            exit 1
+          fi
+
+          echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
+          echo "Found: $PROJECT"
+
+      - name: Detect build scheme
+        id: scheme
+        run: |
+          set -euo pipefail
+
+          PROJECT="${{ steps.project.outputs.project }}"
+
+          xcodebuild -list -json -project "$PROJECT" \
+            > schemes.json
+
+          SCHEME=$(python3 - <<'PY'
+          import json
+          with open("schemes.json") as f:
+              data = json.load(f)
+          schemes = data.get("project", {}).get("schemes", [])
+          if not schemes:
+              raise SystemExit("No shared Xcode schemes found.")
+          print(schemes[0])
+          PY
+          )
+
+          echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
+          echo "Using scheme: $SCHEME"
+
+      - name: Run optional project checks
+        run: |
+          set -euo pipefail
+
+          if [ -f scripts/verify_project.py ]; then
+            python3 scripts/verify_project.py
+          else
+            echo "No verify_project.py found; skipping."
+          fi
+
+          if [ -f scripts/verify_deps.sh ]; then
+            bash scripts/verify_deps.sh
+          else
+            echo "No verify_deps.sh found; skipping."
+          fi
+
+      - name: Build for iOS
+        run: |
+          set -o pipefail
+
+          mkdir -p build
+
+          xcodebuild \
+            -project "${{ steps.project.outputs.project }}" \
+            -scheme "${{ steps.scheme.outputs.scheme }}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build/build.log
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+
+          APP=$(find build/DerivedData/Build/Products \
+            -type d -name '*.app' | head -1)
+
+          if [ -z "$APP" ]; then
+            echo "No compiled .app found."
+            exit 1
+          fi
+
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+
+          cd build
+          zip -qry Brace-unsigned.ipa Payload
+
+          test -s Brace-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Brace-iOS-IPA
+          path: build/Brace-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Brace-build-logs
+          path: build/build.log
+          if-no-files-found: ignore

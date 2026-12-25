@@ -89,6 +89,55 @@ jobs:
           else
             echo "No verify_deps.sh found; skipping."
           fi
+  
+      - name: Prepare Python XCFramework
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Looking for Python dependency script..."
+
+          SCRIPT=""
+
+          for candidate in \
+            scripts/fetch_python.sh \
+            kodex/scripts/fetch_python.sh
+          do
+            if [ -f "$candidate" ]; then
+              SCRIPT="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$SCRIPT" ]; then
+            chmod +x "$SCRIPT"
+            bash "$SCRIPT"
+          else
+            echo "No Python fetch script found."
+          fi
+
+          echo "Searching for Python.xcframework..."
+
+          SOURCE=$(find . -type d \
+            -name Python.xcframework \
+            -not -path './build/*' \
+            -print -quit)
+
+          if [ -z "$SOURCE" ]; then
+            echo "Python.xcframework was not generated."
+            echo "Check the Python dependency download script."
+            exit 1
+          fi
+
+          mkdir -p kodex
+          if [ "$SOURCE" != "./kodex/Python.xcframework" ]; then
+            rm -rf kodex/Python.xcframework
+            cp -R "$SOURCE" kodex/Python.xcframework
+          fi
+
+          test -d kodex/Python.xcframework
+          echo "Python framework prepared."
+
 
       - name: Build for iOS
         run: |

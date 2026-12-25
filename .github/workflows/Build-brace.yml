@@ -214,6 +214,20 @@ jobs:
           fi
 
           echo "Python framework found."
+      - name: Diagnose WAMR dependency
+        run: |
+          echo "Searching for wasm_export.h..."
+          find kodex -type f -name "wasm_export.h" -print
+
+          echo "Searching for WAMR libraries..."
+          find kodex -type f \( \
+            -name "libiwasm.a" -o \
+            -name "libiwasm.dylib" -o \
+            -name "libvmlib.a" \
+          \) -print
+
+          echo "Checking WasmRunner.c includes..."
+          sed -n '1,35p' kodex/ATHARVCode/Runtime/WasmRunner.c
 
       - name: List Xcode schemes
         run: |

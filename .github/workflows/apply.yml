@@ -1,7 +1,8 @@
-
 name: Apply Phase 5 patch
 
 on:
+  workflow_dispatch:
+
   push:
     branches:
       - brace-phase5-exceptions

@@ -38,8 +38,8 @@ export const cases = [
   { name: 'cross-file-cached-rebuild', files: shapes, out: '2 1 1 1 1\n', reused: true },
   { name: 'mixed-c-and-cpp', files: { 'main.cpp': head + 'extern "C" int five(void);' + BD + 'int main(){D d;B* p=&d;printf("%d%d",five(),dynamic_cast<D*>(p)!=nullptr);}',
     'five.c': 'int five(void){return 5;}' }, out: '51' },
-  // Intended failures: these need exceptions, which arrive in Phase 5.
+  // Without exception syntax the standard profile is used, so these two still stop.
   one('failed-reference-cast-stops', BD + 'int main(){B b;puts("before");fflush(stdout);(void)dynamic_cast<D&>(b);puts("after");}', 'before\n', { trap: true }),
   one('typeid-of-null-stops', BD + 'int main(){B* volatile p=nullptr;puts("before");fflush(stdout);puts(typeid(*p).name());}', 'before\n', { trap: true }),
-  one('try-is-still-rejected', 'int main(){try{}catch(...){}}', '', { buildError: /exceptions disabled/ }),
+  one('try-compiles-since-phase5', 'int main(){try{throw 1;}catch(...){puts("ok");}}', 'ok\n'),
 ];

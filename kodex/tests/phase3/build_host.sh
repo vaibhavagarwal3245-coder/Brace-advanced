@@ -18,5 +18,21 @@ add_library(vmlib STATIC \${WAMR_RUNTIME_LIB_SOURCE})
 CMAKE
 cmake -S "$W" -B "$W/build" -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build "$W/build" -j4 >/dev/null
-gcc -O2 -I"$W/wamr/core/iwasm/include" -I"$ROOT/ATHARVCode/Runtime" -o "$W/host" "$ROOT/tests/phase3/host.c" \
-  "$ROOT"/ATHARVCode/Runtime/{WasmRunner,BraceHost,BraceDisplay}.c "$W/build/libvmlib.a" -lsqlite3 -lpthread -lm -ldl
+
+# The exception engine, isolated the same way scripts/build_wamr.sh does it for iOS.
+git -C "$W/wamr" apply --reverse --check "$ROOT/patches/wamr-eh-rethrow.patch" 2>/dev/null \
+  || git -C "$W/wamr" apply "$ROOT/patches/wamr-eh-rethrow.patch"
+mkdir -p "$W/eh"
+sed 's#scripts/wamr_flags.cmake#scripts/wamr_eh_flags.cmake#' "$W/CMakeLists.txt" > "$W/eh/CMakeLists.txt"
+cmake -S "$W/eh" -B "$W/eh/build" -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake --build "$W/eh/build" -j4 >/dev/null
+for f in WasmRunner BraceHost; do
+  gcc -O2 -DATHARV_EH_ENGINE -I"$W/wamr/core/iwasm/include" -I"$ROOT/ATHARVCode/Runtime" \
+    -c "$ROOT/ATHARVCode/Runtime/$f.c" -o "$W/eh/$f.o"
+done
+ld -r "$W/eh/WasmRunner.o" "$W/eh/BraceHost.o" --whole-archive "$W/eh/build/libvmlib.a" -o "$W/eh/engine.o"
+objcopy -G atharv_eh_wasm_run -G atharv_eh_wasm_request_stop "$W/eh/engine.o"
+
+gcc -O2 -DATHARV_HAS_EH_ENGINE -I"$W/wamr/core/iwasm/include" -I"$ROOT/ATHARVCode/Runtime" -o "$W/host" \
+  "$ROOT/tests/phase3/host.c" "$ROOT"/ATHARVCode/Runtime/{WasmRunner,BraceHost,BraceDisplay}.c \
+  "$W/eh/engine.o" "$W/build/libvmlib.a" -lsqlite3 -lpthread -lm -ldl

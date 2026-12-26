@@ -175,6 +175,46 @@ export function planProject({ files, entry, skipped = {} }) {
   return { sources, cpp: sources.some((p) => CPP.test(p)), includeArgs, notes, entryHasMain, others };
 }
 
+// ---- C++ profiles -------------------------------------------------------------------------------
+// standard:   the flags Swift sends (-fno-exceptions) with the sysroot's libraries; fast interpreter.
+// exceptions: -fwasm-exceptions with the libraries from scripts/build_eh_runtime.mjs; classic interpreter.
+// A program is built with exactly one of them.
+export const EH_LIBRARIES = ['libc++.a', 'libc++abi.a', 'libunwind.a'];
+const EH_WORD = /\b(throw|try|catch|__cpp_exceptions|__EXCEPTIONS|exception_ptr|current_exception|make_exception_ptr|rethrow_exception|uncaught_exceptions?|throw_with_nested|rethrow_if_nested|\w*THROWS?(?:_\w+)?)\b/;
+const EH_DISABLED = /with exceptions disabled/;
+// Catalog flags that switch a library's exceptions off.
+const EH_OFF_DEFINE = /^-D(FMT_EXCEPTIONS|FMT_USE_EXCEPTIONS|JSON_NOEXCEPTION|EIGEN_NO_EXCEPTIONS|CATCH_CONFIG_DISABLE_EXCEPTIONS|CXXOPTS_NO_EXCEPTIONS|TL_EXPECTED_EXCEPTIONS_ENABLED=0|GTEST_HAS_EXCEPTIONS=0)($|=)/;
+// An exception nothing catches would otherwise surface as a bare WebAssembly fault.
+const EH_MAIN = `#include <cstdio>
+#include <exception>
+extern "C" int __real___main_void();
+extern "C" int __wrap___main_void() {
+  try { return __real___main_void(); }
+  catch (...) { std::fflush(nullptr); std::terminate(); }
+}
+`;
+
+/// Looks for exception syntax in the program's own sources and in the project headers they include
+/// (not in package or system headers, which mention exceptions even when nobody uses them).
+export function exceptionUse(files, sources) {
+  const seen = new Set();
+  const queue = [...sources];
+  while (queue.length) {
+    const path = queue.shift();
+    if (seen.has(path) || typeof files[path] !== 'string') continue;
+    seen.add(path);
+    const code = files[path].replace(NON_CODE, (_, delimiter, word) => word ?? ' ');
+    const found = code.match(EH_WORD);
+    if (found) return `found "${found[1]}" in ${path}`;
+    const withoutComments = files[path].replace(COMMENT_OR_STRING, (_, string) => string ?? ' ');
+    for (const [, name] of withoutComments.matchAll(/^[ \t]*#[ \t]*include[ \t]*["<]([^">\n]+)[">]/gm)) {
+      const tail = name.replace(/^(\.\.?\/)+/, '');
+      for (const other of Object.keys(files)) if (other === tail || other.endsWith('/' + tail)) queue.push(other);
+    }
+  }
+  return null;
+}
+
 // Object files of unchanged translation units, kept while the compiler page is alive.
 const cache = new Map();
 const CACHE_LIMIT = 64 * 1024 * 1024;
@@ -193,10 +233,28 @@ function remember(key, value) {
 
 /// `run(args, files)` invokes the compiler and resolves to { ok, output(path), diagnostics }.
 /// Returns { ok, stage, diagnostics, wasm, compiled, reused, notes }.
-export async function buildProject(request, run, rewrite = (files) => files) {
+export async function buildProject(request, run, rewrite = (files) => files, loadLibraries) {
+  const plan = planProject(request.project);
+  if (plan.error || !plan.cpp) return buildProfile(request, plan, run, rewrite);
+  const reason = exceptionUse(request.project.files, plan.sources);
+  if (!reason) {
+    const result = await buildProfile(request, plan, run, rewrite);
+    if (result.ok) return { ...result, profile: 'standard', reason: 'no exception syntax found' };
+    // Only this diagnostic justifies a retry; every other error is reported as it is.
+    if (!EH_DISABLED.test(result.diagnostics)) return { ...result, profile: 'standard' };
+  }
+  const libraries = await loadLibraries?.();
+  if (!libraries) {
+    return { ok: false, stage: 'project', notes: plan.notes, compiled: [], reused: 0, profile: 'exceptions',
+      diagnostics: 'This program uses C++ exceptions, but the exception libraries are not in this build.' };
+  }
+  const result = await buildProfile(request, plan, run, rewrite, libraries);
+  return { ...result, profile: 'exceptions', reason: reason ?? 'the standard profile reported that exceptions are disabled' };
+}
+
+async function buildProfile(request, plan, run, rewrite, libraries) {
   const { project, output } = request;
-  const plan = planProject(project);
-  const notes = plan.notes;
+  const notes = [...plan.notes];
   const done = (ok, stage, diagnostics, more = {}) => ({ ok, stage, diagnostics, notes, compiled: [], reused: 0, ...more });
   if (plan.error) return done(false, 'project', plan.error);
 
@@ -207,11 +265,24 @@ export async function buildProject(request, run, rewrite = (files) => files) {
   // Precedence: built-in headers < package files < the project's own files; the console shim is ours.
   const shim = project.shimNames[language];
   const all = { ...project.support, ...packages.files, ...project.files, [shim]: project.shim };
+  if (libraries) all['__brace_eh_main.cpp'] = EH_MAIN;
   const files = rewrite(Object.fromEntries(Object.entries(all).map(([k, v]) => ['work/' + k, v])));
+  // Binary archives are added after rewrite(), which only handles source text.
+  const archives = libraries
+    ? Object.fromEntries(EH_LIBRARIES.map((n) => ['work/__eh/' + n, libraries[n]])) : {};
 
-  const flags = project.flags;
+  const flags = !libraries ? project.flags : {
+    ...project.flags,
+    cpp: {
+      ...project.flags.cpp,
+      extra: [...project.flags.cpp.extra.filter((a) => a !== '-fno-exceptions'), '-fwasm-exceptions'],
+      libs: Object.keys(archives),
+    },
+    link: [...project.flags.link, '-nostdlib++', '-Wl,--wrap=__main_void'],
+  };
   const isLinkArg = (a) => /^-(l|L|Wl,)/.test(a);
-  const packageCompile = packages.args.filter((a) => !isLinkArg(a));
+  const packageCompile = packages.args.filter((a) => !isLinkArg(a) && !(libraries && EH_OFF_DEFINE.test(a)));
+  const packageArgs = libraries ? packages.args.filter((a) => !EH_OFF_DEFINE.test(a)) : packages.args;
   const packageLink = packages.args.filter(isLinkArg);
   // wasm-ld accepts a program without main() and it then crashes, so say so first. Not when main()
   // may come from elsewhere: a package source, or a macro such as DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN.
@@ -221,15 +292,15 @@ export async function buildProject(request, run, rewrite = (files) => files) {
     const choices = plan.others.length > 1 ? 'Multiple entry points were found' : 'An entry point was found';
     return done(false, 'project', `${project.entry} has no main(). ${choices}: ${plan.others.join(', ')}. Open the one to start and press Run.`);
   }
-  const units = [...plan.sources, shim, ...packages.sources];
+  const units = [...plan.sources, shim, ...packages.sources, ...(libraries ? ['__brace_eh_main.cpp'] : [])];
   const compiled = [...plan.sources];
   const main = flags[language];
 
   // One source file and no package sources: the same single command as before.
-  if (plan.sources.length === 1 && packages.sources.length === 0) {
+  if (!libraries && plan.sources.length === 1 && packages.sources.length === 0) {
     const args = [main.driver, flags.target, main.std, flags.optimization, '-Iwork', ...plan.includeArgs,
       '-D_WASI_EMULATED_SIGNAL', '-o', output, ...main.extra, ...units.map((u) => 'work/' + u),
-      ...packages.args, ...flags.link, ...main.libs];
+      ...packageArgs, ...flags.link, ...main.libs];
     const result = await run(args, files);
     const wasm = result.ok ? result.output(output) : null;
     if (wasm) return done(true, 'done', result.diagnostics, { wasm, compiled });
@@ -278,7 +349,8 @@ export async function buildProject(request, run, rewrite = (files) => files) {
   if (failed) return done(false, 'compile', diagnostics, { compiled, reused });
 
   const result = await run([main.driver, flags.target, flags.optimization, '-o', output, ...Object.keys(objects),
-    ...packageLink, ...flags.link, ...main.libs], objects);
+    // The compile flag is repeated so that the linker gets the exception-handling features.
+    ...(libraries ? ['-fwasm-exceptions'] : []), ...packageLink, ...flags.link, ...main.libs], { ...objects, ...archives });
   let linkText = result.diagnostics;
   for (const [object, source] of names) linkText = linkText.split(object).join(source);
   const wasm = result.ok ? result.output(output) : null;

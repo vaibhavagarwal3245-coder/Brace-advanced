@@ -52,6 +52,7 @@ done; ok "every framework has an Info.plist"
 # C/C++ toolchain
 T="$APP/Toolchain"
 for f in host.html host.js clang/gen/bundle.js; do [ -f "$T/$f" ] || fail "Toolchain/$f missing"; done
+for f in libc++.a libc++abi.a libunwind.a; do [ -f "$T/eh/$f" ] || fail "Toolchain/eh/$f missing"; done
 WASM=$(find "$T/clang" -name '*.wasm' | wc -l | tr -d ' ')
 [ "$WASM" -ge 1 ] || fail "no .wasm files in Toolchain/clang"; ok "toolchain: $WASM wasm module(s)"
 

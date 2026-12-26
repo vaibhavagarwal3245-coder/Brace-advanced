@@ -219,6 +219,9 @@ enum SelfTest {
                          source: "#include <iostream>\nint main(){ std::cout << undefined_name; }\n",
                          mustContain: ["error:", "Compilation failed"], expectExit: 1))
         list.append(Case(name: "cpp-exit-code", file: "main.cpp", source: "#include <cstdlib>\nint main(){ std::exit(9); }\n", expectExit: 9))
+        list.append(Case(name: "cpp-exceptions", file: "main.cpp",
+                         source: "#include <cstdio>\n#include <stdexcept>\nstruct G{~G(){std::puts(\"cleanup\");}};\nint main(){ try { G g; throw std::runtime_error(\"boom\"); } catch (const std::exception& e) { std::puts(e.what()); } }\n",
+                         mustContain: ["Exception-enabled C++ profile", "cleanup", "boom"]))
         return list
     }
 }

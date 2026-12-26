@@ -2,7 +2,7 @@
 // Everything is loaded from the app bundle through the custom atharv:// scheme; no network.
 // The compiler is the YoWASP Clang/LLD npm package (clang built for WASI, with a wasm32-wasip1 sysroot).
 
-import { buildProject } from './project.js';
+import { buildProject, EH_LIBRARIES } from './project.js';
 
 const BUNDLE_URL = './clang/gen/bundle.js';
 
@@ -124,6 +124,29 @@ function failure(stage, diagnostics, exitCode = null) {
   return { ok: false, stage, diagnostics, exitCode, wasm: '' };
 }
 
+let ehLibraries = null;
+
+/// The exception-enabled runtime libraries, or null when this build does not contain them.
+async function loadEhLibraries() {
+  if (ehLibraries) return ehLibraries;
+  try {
+    const entries = await Promise.all(EH_LIBRARIES.map(async (name) => {
+      const url = new URL('./eh/' + name, import.meta.url);
+      if (url.protocol === 'file:') {   // tests under Node
+        const { readFile } = await import('node:fs/promises');
+        return [name, new Uint8Array(await readFile(url))];
+      }
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(name + ': HTTP ' + response.status);
+      return [name, new Uint8Array(await response.arrayBuffer())];
+    }));
+    ehLibraries = Object.fromEntries(entries);
+  } catch (error) {
+    post({ type: 'log', line: 'exception libraries unavailable: ' + describeError(error) });
+  }
+  return ehLibraries;
+}
+
 // Project builds run the compiler several times (see project.js).
 async function compileProject(request) {
   const run = async (args, files) => {
@@ -143,7 +166,7 @@ async function compileProject(request) {
     }
   };
   // normalizeIncludes rewrites source text; every value here is text.
-  const result = await buildProject(request, run, normalizeIncludes);
+  const result = await buildProject(request, run, normalizeIncludes, loadEhLibraries);
   if (result.ok) post({ type: 'log', line: 'stage: output is ' + result.wasm.length + ' bytes' });
   return { ...result, wasm: result.ok ? toBase64(result.wasm) : '' };
 }

@@ -190,6 +190,10 @@ final class ExecutionService: ObservableObject {
             return 130
         }
         for note in result.notes { console.append(note + "\n") }
+        if let profile = result.profile {
+            let name = profile == "exceptions" ? "Exception-enabled C++ profile" : "Standard C++ profile"
+            console.append(name + (result.profileReason.map { " (\($0))" } ?? "") + "\n")
+        }
         if result.compiled.count > 1 {
             let cached = result.reused > 0 ? " (\(result.reused) unchanged object(s) reused)" : ""
             console.append("Sources: \(result.compiled.joined(separator: ", "))\(cached)\n")

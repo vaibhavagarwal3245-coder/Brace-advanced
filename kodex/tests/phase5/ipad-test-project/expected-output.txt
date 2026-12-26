@@ -1,0 +1,8 @@
+cleanup withdraw
+cleanup main
+insufficient funds, missing 30
+rethrowing
+out_of_range caught
+invalid_argument caught
+cleanup withdraw
+libc++abi: terminating due to uncaught exception of type Insufficient: insufficient funds

@@ -45,7 +45,7 @@ export function packagePlan(names, lang) {
   return plan;
 }
 
-export async function buildApp({ files, entry, packages = [], skipped = {}, std }) {
+export async function buildApp({ files, entry, packages = [], skipped = {}, std, cppPlan }) {
   const support = { 'sqlite3.h': sqlite };
   for (const h of ['brace_host.h', 'termios.h']) support[h] = fs.readFileSync(`${tc}/packages/runtime/${h}`, 'utf8');
   const isC = entry.endsWith('.c');
@@ -58,7 +58,7 @@ export async function buildApp({ files, entry, packages = [], skipped = {}, std 
       cpp: { driver: 'clang++', std: !isC && std ? '-std=' + std : '-std=gnu++20', extra: cppExtra, libs: ['-lc++', '-lc++abi'] },
       link: ['-lwasi-emulated-signal', '-Wl,-z,stack-size=8388608', '-Wl,--max-memory=536870912', '-Wl,--initial-memory=33554432'],
     },
-    packages: { c: isC ? packagePlan(packages, 'c') : undefined, cpp: packagePlan(packages, 'cpp') },
+    packages: { c: isC ? packagePlan(packages, 'c') : undefined, cpp: cppPlan ?? packagePlan(packages, 'cpp') },
   };
   // A JSON round trip, as the WKWebView bridge would do.
   const r = await compile(JSON.parse(JSON.stringify({ project, output: 'work/out.wasm' })), async () => bundle);

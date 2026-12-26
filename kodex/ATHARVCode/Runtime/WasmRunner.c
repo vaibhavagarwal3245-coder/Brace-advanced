@@ -1,4 +1,13 @@
 // WasmRunner.c – embeds WAMR (interpreter only) to execute WASI programs.
+// This file is compiled twice. Xcode builds it against the fast interpreter. scripts/build_wamr.sh builds it
+// again with ATHARV_EH_ENGINE against the classic interpreter, the only one in WAMR with exception handling,
+// and keeps that copy's symbols private apart from the two atharv_eh_* entry points.
+#ifdef ATHARV_EH_ENGINE
+#define atharv_wasm_run atharv_eh_wasm_run
+#define atharv_wasm_request_stop atharv_eh_wasm_request_stop
+#define atharv_wasm_runtime_name atharv_eh_wasm_runtime_name
+#define atharv_sqlite_enable_dqs atharv_eh_sqlite_enable_dqs
+#endif
 #include "WasmRunner.h"
 #include "BraceHost.h"
 
@@ -301,9 +310,37 @@ static void close_if_open(int fd) {
     if (fd >= 0 && fcntl(fd, F_GETFD) != -1) close(fd);
 }
 
+#if defined(ATHARV_HAS_EH_ENGINE) && !defined(ATHARV_EH_ENGINE)
+int atharv_eh_wasm_run(const uint8_t *, size_t, const char *, int, int, int, uint32_t, char *, size_t, int *);
+void atharv_eh_wasm_request_stop(void);
+
+/* Only a module built with exceptions has a tag section (id 13). */
+static bool uses_exceptions(const uint8_t *wasm, size_t size) {
+    size_t at = 8;
+    while (wasm && at < size) {
+        uint8_t id = wasm[at++];
+        uint64_t length = 0;
+        for (unsigned shift = 0; at < size && shift < 35; shift += 7) {
+            uint8_t byte = wasm[at++];
+            length |= (uint64_t)(byte & 0x7f) << shift;
+            if (!(byte & 0x80)) break;
+        }
+        if (id == 13) return true;
+        if (length > size - at) break;
+        at += (size_t)length;
+    }
+    return false;
+}
+#endif
+
 int atharv_wasm_run(const uint8_t *wasm, size_t wasm_size, const char *host_dir,
                     int stdin_fd, int stdout_fd, int stderr_fd, uint32_t stack_bytes,
                     char *error, size_t error_capacity, int *exit_code) {
+#if defined(ATHARV_HAS_EH_ENGINE) && !defined(ATHARV_EH_ENGINE)
+    if (uses_exceptions(wasm, wasm_size))
+        return atharv_eh_wasm_run(wasm, wasm_size, host_dir, stdin_fd, stdout_fd, stderr_fd, stack_bytes,
+                                  error, error_capacity, exit_code);
+#endif
     if (exit_code) *exit_code = -1;
     if (!wasm || wasm_size == 0) {
         put_error(error, error_capacity, "Empty WebAssembly module", NULL);
@@ -409,6 +446,9 @@ void atharv_wasm_request_stop(void) {
     g_stop_requested = 1;
     if (g_active_instance) wasm_runtime_terminate(g_active_instance);
     pthread_mutex_unlock(&g_lock);
+#if defined(ATHARV_HAS_EH_ENGINE) && !defined(ATHARV_EH_ENGINE)
+    atharv_eh_wasm_request_stop();
+#endif
 }
 
 const char *atharv_wasm_runtime_name(void) { return "WAMR (interpreter, WASI)"; }

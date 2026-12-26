@@ -38,6 +38,9 @@ struct CompileResult {
     var compiled: [String] = []
     var notes: [String] = []
     var reused = 0
+    /// "standard" or "exceptions" for C++ builds (chosen by project.js), with the reason.
+    var profile: String? = nil
+    var profileReason: String? = nil
 }
 
 /// Serves files from <app bundle>/Toolchain through the atharv:// scheme (offline, read-only).
@@ -215,6 +218,8 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
         // which emits calls to __cxa_allocate_exception / __cxa_throw that
         // do not exist in that sysroot. -fno-exceptions is
         // therefore required for any C++ program that uses exceptions to link.
+        // These are the standard profile's flags. Programs that use exceptions are built by project.js
+        // with -fwasm-exceptions and the libraries in Toolchain/eh instead.
         // RTTI needs nothing extra: libc++abi already contains the type_info support.
         // 8 MiB program stack, memory capped at 512 MiB so a runaway program cannot exhaust the iPad.
         // The C++ runtime libs come last so wasm-ld resolves iostream/STL against the matching
@@ -293,17 +298,21 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
             let compiled = (dict["compiled"] as? [String]) ?? []
             let notes = (dict["notes"] as? [String]) ?? []
             let reused = (dict["reused"] as? Int) ?? 0
+            let profile = dict["profile"] as? String
+            let profileReason = dict["reason"] as? String
             if ok {
                 if let base64 = dict["wasm"] as? String, let data = Data(base64Encoded: base64), !data.isEmpty {
                     return CompileResult(ok: true, diagnostics: diagnostics, wasm: data,
-                                         compiled: compiled, notes: notes, reused: reused)
+                                         compiled: compiled, notes: notes, reused: reused,
+                                         profile: profile, profileReason: profileReason)
                 }
                 return failed("decode-output", "The compiled module could not be decoded.")
             }
             // Errors in the user's program: show clang's diagnostics alone.
             if reported == "project" || reported == "compile" || reported == "link" {
                 return CompileResult(ok: false, diagnostics: diagnostics, wasm: nil, stage: reported,
-                                     compiled: compiled, notes: notes, reused: reused)
+                                     compiled: compiled, notes: notes, reused: reused,
+                                         profile: profile, profileReason: profileReason)
             }
             return failed(reported, diagnostics)
         } catch {

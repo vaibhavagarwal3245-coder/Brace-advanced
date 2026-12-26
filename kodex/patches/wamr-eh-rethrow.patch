@@ -1,0 +1,13 @@
+diff --git a/core/iwasm/interpreter/wasm_interp_classic.c b/core/iwasm/interpreter/wasm_interp_classic.c
+index 9f7e03e..5f00c1b 100644
+--- a/core/iwasm/interpreter/wasm_interp_classic.c
++++ b/core/iwasm/interpreter/wasm_interp_classic.c
+@@ -1721,7 +1721,7 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+                 /* move exception parameters (if there are any) onto top
+                  * of stack */
+                 if (cell_num_to_copy > 0) {
+-                    word_copy(frame_sp, tgtframe_sp - cell_num_to_copy,
++                    word_copy(frame_sp, tgtframe_sp,
+                               cell_num_to_copy);
+                 }
+ 

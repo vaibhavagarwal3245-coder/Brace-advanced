@@ -186,6 +186,9 @@ final class ExecutionService: ObservableObject {
         let cleaned = result.diagnostics.replacingOccurrences(of: "work/", with: "")
         guard result.ok, let wasm = result.wasm else {
             console.append(cleaned.isEmpty ? "" : cleaned + (cleaned.hasSuffix("\n") ? "" : "\n"))
+            if result.stage != "compile" && result.stage != "link" {
+                console.append("TOOLCHAIN FAILURE at stage: \(result.stage). The compiler did not finish.\n")
+            }
             console.append("Compilation failed.\n")
             return 1
         }

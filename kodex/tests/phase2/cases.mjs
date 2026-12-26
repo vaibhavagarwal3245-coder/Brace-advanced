@@ -230,8 +230,7 @@ export const cases = [
     'main.cpp': 'int f(); int main(){return f();}', 'a.cpp': 'int f(){return 1;}', 'b.cpp': 'int f(){return 2;}' },
     expectError: /duplicate symbol: f/ },
   { name: 'app-source-in-subfolder', lang: 'cpp', out: '1', files: {
-    'main.cpp': '#include <iostream>\nint f(); int main(){std::cout<<f();}', 'src/f.cpp': 'int f(){return 1;}' },
-    gap: { match: /undefined symbol: f\(\)/, cause: 'the app only compiles sources in the same folder as the selected file' } },
+    'main.cpp': '#include <iostream>\nint f(); int main(){std::cout<<f();}', 'src/f.cpp': 'int f(){return 1;}' } },
   { name: 'app-helper-with-main-in-comment', lang: 'cpp', out: '1', files: {
     'main.cpp': '#include <iostream>\nint f(); int main(){std::cout<<f();}', 'f.cpp': '// called from main()\nint f(){return 1;}' } },
   { name: 'app-helper-with-main-in-literals', lang: 'cpp', out: '6', files: {

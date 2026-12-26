@@ -2,6 +2,8 @@
 // Everything is loaded from the app bundle through the custom atharv:// scheme; no network.
 // The compiler is the YoWASP Clang/LLD npm package (clang built for WASI, with a wasm32-wasip1 sysroot).
 
+import { buildProject } from './project.js';
+
 const BUNDLE_URL = './clang/gen/bundle.js';
 
 let toolchain = null;
@@ -122,11 +124,35 @@ function failure(stage, diagnostics, exitCode = null) {
   return { ok: false, stage, diagnostics, exitCode, wasm: '' };
 }
 
+// Project builds run the compiler several times (see project.js).
+async function compileProject(request) {
+  const run = async (args, files) => {
+    let diagnostics = '';
+    const decoder = new TextDecoder();
+    const sink = (bytes) => { if (bytes) diagnostics += decoder.decode(bytes, { stream: true }); };
+    try {
+      const tree = await toolchain.runClang(args, buildTree(files), { stdout: sink, stderr: sink, decodeASCII: false });
+      return { ok: true, diagnostics, output: (path) => {
+        const bytes = lookup(tree, path);
+        return bytes instanceof Uint8Array && bytes.length ? bytes : null;
+      } };
+    } catch (error) {
+      // As below: only a numeric exit code means the compiler itself rejected the program.
+      if (error && typeof error.code === 'number') return { ok: false, diagnostics: diagnostics || String(error.message) };
+      throw new Error(diagnostics + '\n' + describeError(error));
+    }
+  };
+  // normalizeIncludes rewrites source text; every value here is text.
+  const result = await buildProject(request, run, normalizeIncludes);
+  if (result.ok) post({ type: 'log', line: 'stage: output is ' + result.wasm.length + ' bytes' });
+  return { ...result, wasm: result.ok ? toBase64(result.wasm) : '' };
+}
+
 export async function compile(request, loader) {
   let stage = 'prepare';
   let diagnostics = '';
   try {
-    const tree = buildTree(normalizeIncludes(request.files));
+    const tree = request.project ? null : buildTree(normalizeIncludes(request.files));
 
     stage = 'init';
     const ready = await init(loader);
@@ -134,6 +160,7 @@ export async function compile(request, loader) {
 
     stage = 'compile';
     post({ type: 'log', line: 'stage: compile and link' });
+    if (request.project) return await compileProject(request);
     const decoder = new TextDecoder();
     const sink = (bytes) => { if (bytes) diagnostics += decoder.decode(bytes, { stream: true }); };
     const output = await toolchain.runClang(request.args, tree, { stdout: sink, stderr: sink, decodeASCII: false });

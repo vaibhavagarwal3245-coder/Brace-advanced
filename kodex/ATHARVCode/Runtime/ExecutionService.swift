@@ -157,36 +157,47 @@ final class ExecutionService: ObservableObject {
             console.append("RUN FAILED: the C/C++ compiler toolchain is not bundled in this build.\n")
             return 127
         }
-        let gathered = ExecutionService.gatherSources(projectURL: projectURL, selected: file, language: language)
+        let gathered = ExecutionService.gatherSources(projectURL: projectURL, selected: file)
         if let problem = gathered.problem {
             console.append("RUN FAILED: \(problem)\n")
             return -1
         }
         let optimization = UserDefaults.standard.string(forKey: "atharv.optimization") ?? "-O1"
-        var files = gathered.files
-        var sources = gathered.sources
-        let packages: PackagePlan
-        do { packages = try PackageStore.plan(projectURL: projectURL, language: language) }
-        catch {
+        var request = CompileRequest(language: language, files: gathered.files, entry: gathered.entry,
+                                     optimization: optimization, skipped: gathered.skipped)
+        // A C program that also has C++ sources builds as C++, which needs the C++ package plan.
+        let mayNeedCpp = language == .cpp || gathered.files.keys.contains {
+            NativeLanguage.cpp.sourceExtensions.contains(($0 as NSString).pathExtension.lowercased())
+        }
+        do {
+            if language == .c { request.cPackages = try PackageStore.plan(projectURL: projectURL, language: .c) }
+            if language == .cpp { request.cppPackages = try PackageStore.plan(projectURL: projectURL, language: .cpp) }
+        } catch {
             console.append("RUN FAILED: \(error.localizedDescription)\n")
             return -1
         }
-        files.merge(packages.files) { mine, _ in mine }
-        sources += packages.sources
-        console.append("Compiling \(gathered.sources.joined(separator: ", ")) as \(language.label) (offline Clang)…\n")
+        if language == .c && mayNeedCpp {
+            // Only an error if the build really turns out to be C++.
+            do { request.cppPackages = try PackageStore.plan(projectURL: projectURL, language: .cpp) }
+            catch { request.packageError = error.localizedDescription }
+        }
+        console.append("Compiling \(gathered.entry) and its project (offline Clang)…\n")
 
-        let result = await ClangToolchain.shared.compile(
-            CompileRequest(language: language, files: files, sources: sources, optimization: optimization,
-                           packageArgs: packages.args))
+        let result = await ClangToolchain.shared.compile(request)
         // Cancellation must only apply to this run. A prior Stop must not cancel a later compile.
         if stopRequested && runID == expectedID {
             console.append("[Cancelled]\n")
             return 130
         }
+        for note in result.notes { console.append(note + "\n") }
+        if result.compiled.count > 1 {
+            let cached = result.reused > 0 ? " (\(result.reused) unchanged object(s) reused)" : ""
+            console.append("Sources: \(result.compiled.joined(separator: ", "))\(cached)\n")
+        }
         let cleaned = result.diagnostics.replacingOccurrences(of: "work/", with: "")
         guard result.ok, let wasm = result.wasm else {
             console.append(cleaned.isEmpty ? "" : cleaned + (cleaned.hasSuffix("\n") ? "" : "\n"))
-            if result.stage != "compile" && result.stage != "link" {
+            if !["project", "compile", "link"].contains(result.stage) {
                 console.append("TOOLCHAIN FAILURE at stage: \(result.stage). The compiler did not finish.\n")
             }
             console.append("Compilation failed.\n")
@@ -212,60 +223,50 @@ final class ExecutionService: ObservableObject {
 
     private static let textExtensions: Set<String> = ["c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inc", "inl", "tpp", "ipp"]
 
-    /// Comments and string/character literals: text that must not count when looking for main(.
-    /// Group 1 matches numbers so the separators in 1'000 are not read as character literals.
-    /// tests/phase2/run_phase2.mjs reads this same pattern.
-    private static let nonCodePattern = #"//(?:\\\r?\n|[^\n])*|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|(?<!\w)(\.?[0-9](?:'?[\w.])*)|(?<!\w)(?:u8|[uUL])?R"([^()\\\s]{0,16})\([\s\S]*?\)\2"|"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*'"#
-
-    /// True when the source has `main(` in actual code, so it is a separate program.
-    static func definesMain(_ source: String) -> Bool {
-        let code = source.replacingOccurrences(of: nonCodePattern, with: "$1 ", options: .regularExpression)
-        return code.range(of: #"\bmain\s*\("#, options: .regularExpression) != nil
-    }
-
-    /// The selected file is the entry point. Other sources of the same language in the same folder
-    /// that do not define main() are compiled and linked too; every header in the project is available.
-    static func gatherSources(projectURL: URL, selected: URL, language: NativeLanguage)
-        -> (files: [String: String], sources: [String], problem: String?) {
+    /// Every C/C++ source and header inside the project folder, keyed by relative path.
+    /// Which of them are compiled is decided by Toolchain/project.js.
+    static func gatherSources(projectURL: URL, selected: URL)
+        -> (files: [String: String], entry: String, skipped: [String: String], problem: String?) {
         let fm = FileManager.default
         let rootPath = projectURL.standardizedFileURL.path
         var files: [String: String] = [:]
+        var skipped: [String: String] = [:]
         var total = 0
-        if let enumerator = fm.enumerator(at: projectURL, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+
+        let selectedPath = selected.standardizedFileURL.path
+        guard selectedPath.hasPrefix(rootPath + "/") else {
+            return ([:], "", [:], "the file is outside the project folder.")
+        }
+        let entry = String(selectedPath.dropFirst(rootPath.count + 1))
+        // The selected file is loaded first, so the size limits can never drop it.
+        guard let entryText = try? String(contentsOf: selected, encoding: .utf8) else {
+            return ([:], "", [:], "could not read \(selected.lastPathComponent) as UTF-8 text.")
+        }
+        files[entry] = entryText
+        total = entryText.utf8.count
+
+        if let enumerator = fm.enumerator(at: projectURL,
+                                          includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey],
                                           options: [.skipsHiddenFiles]) {
             for case let url as URL in enumerator {
-                let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey])
+                if values?.isDirectory == true && url.lastPathComponent == "node_modules" {
+                    enumerator.skipDescendants()
+                    continue
+                }
                 guard values?.isRegularFile == true, textExtensions.contains(url.pathExtension.lowercased()) else { continue }
-                let size = values?.fileSize ?? 0
-                guard size <= 2_000_000, total + size <= 16_000_000 else { continue }
-                guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
                 let path = url.standardizedFileURL.path
                 guard path.hasPrefix(rootPath + "/") else { continue }
-                files[String(path.dropFirst(rootPath.count + 1))] = text
+                let relative = String(path.dropFirst(rootPath.count + 1))
+                if relative == entry { continue }
+                let size = values?.fileSize ?? 0
+                guard size <= 2_000_000 else { skipped[relative] = "larger than 2 MB"; continue }
+                guard total + size <= 16_000_000 else { skipped[relative] = "the project is over 16 MB of source"; continue }
+                guard let text = try? String(contentsOf: url, encoding: .utf8) else { skipped[relative] = "not UTF-8 text"; continue }
+                files[relative] = text
                 total += size
             }
         }
-        let selectedPath = selected.standardizedFileURL.path
-        guard selectedPath.hasPrefix(rootPath + "/") else {
-            return ([:], [], "the file is outside the project folder.")
-        }
-        let selectedRelative = String(selectedPath.dropFirst(rootPath.count + 1))
-        if files[selectedRelative] == nil {
-            // Selected file was unreadable or too large; fall back to reading it directly.
-            guard let text = try? String(contentsOf: selected, encoding: .utf8) else {
-                return ([:], [], "could not read \(selected.lastPathComponent) as UTF-8 text.")
-            }
-            files[selectedRelative] = text
-        }
-        var sources = [selectedRelative]
-        let directory = (selectedRelative as NSString).deletingLastPathComponent
-        for (path, text) in files.sorted(by: { $0.key < $1.key }) where path != selectedRelative {
-            let ext = (path as NSString).pathExtension.lowercased()
-            guard language.sourceExtensions.contains(ext),
-                  (path as NSString).deletingLastPathComponent == directory,
-                  !definesMain(text) else { continue }
-            sources.append(path)
-        }
-        return (files, sources, nil)
+        return (files, entry, skipped, nil)
     }
 }

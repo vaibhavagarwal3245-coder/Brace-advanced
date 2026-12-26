@@ -17,19 +17,27 @@ struct CompileRequest {
     let language: NativeLanguage
     /// Relative path (inside the virtual work directory) -> file contents.
     let files: [String: String]
-    /// Relative paths of the translation units to compile and link.
-    let sources: [String]
+    /// The selected file. Toolchain/project.js decides which other sources belong to its program.
+    let entry: String
     let optimization: String
-    /// Include paths, defines and libraries contributed by installed packages.
-    var packageArgs: [String] = []
+    /// Project files that could not be loaded, with the reason.
+    var skipped: [String: String] = [:]
+    /// Installed packages, as planned for a C build and for a C++ build (nil when not needed or unavailable).
+    var cPackages: PackagePlan?
+    var cppPackages: PackagePlan?
+    var packageError: String?
 }
 
 struct CompileResult {
     let ok: Bool
     let diagnostics: String
     let wasm: Data?
-    /// "done", "compile", "link", or the toolchain step that failed.
+    /// "done", "project", "compile", "link", or the toolchain step that failed.
     var stage: String = "done"
+    /// The project's translation units, and notes about files left out.
+    var compiled: [String] = []
+    var notes: [String] = []
+    var reused = 0
 }
 
 /// Serves files from <app bundle>/Toolchain through the atharv:// scheme (offline, read-only).
@@ -193,51 +201,47 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
         idleWork?.cancel()
         defer { scheduleIdleTeardown() }
 
-        var files = request.files
-        files[request.language.runtimeShimName] = ClangToolchain.runtimeShim
+        // Headers Brace provides; a header of the same name in the project wins (see project.js).
+        var support: [String: String] = [:]
         // Display bridge and <termios.h> are always available.
-        for name in ["brace_host.h", "termios.h"] where files[name] == nil {
-            if let text = PackageStore.bundledText("runtime/" + name) { files[name] = text }
+        for name in ["brace_host.h", "termios.h"] {
+            if let text = PackageStore.bundledText("runtime/" + name) { support[name] = text }
         }
-        // <sqlite3.h> for C/C++ programs (see WasmRunner.c). A header the project provides itself wins.
-        if files["sqlite3.h"] == nil { files["sqlite3.h"] = ClangToolchain.sqliteHeader }
+        // <sqlite3.h> for C/C++ programs (see WasmRunner.c).
+        support["sqlite3.h"] = ClangToolchain.sqliteHeader
         // Explicit target matches the YoWASP sysroot (wasm32-wasip1).
         // YoWASP ships the *no-exceptions* build of libc++ / libc++abi
         // (cxa_noexception.cpp.obj). Clang defaults to -fexceptions for C++,
         // which emits calls to __cxa_allocate_exception / __cxa_throw that
         // do not exist in that sysroot. -fno-exceptions / -fno-rtti are
         // therefore required for any C++ program to link.
-        var args: [String] = [
-            request.language.driver,
-            "--target=wasm32-wasip1",
-            request.language.standardFlag,
-            request.optimization,
-            "-Iwork",
-            "-D_WASI_EMULATED_SIGNAL",
-            "-o", "work/out.wasm"
-        ]
-        if request.language == .cpp {
-            // YoWASP ships the no-exceptions build of libc++ / libc++abi
-            // (cxa_noexception). Emitting exception landing pads would produce
-            // undefined __cxa_allocate_exception / __cxa_throw. Disable both
-            // exceptions and RTTI so the final wasm links and runs under WAMR.
-            args += ["-fno-exceptions", "-fno-rtti"]
-        }
-        args += request.sources.map { "work/" + $0 }
-        args.append("work/" + request.language.runtimeShimName)
-        args += request.packageArgs
-        args.append("-lwasi-emulated-signal")
         // 8 MiB program stack, memory capped at 512 MiB so a runaway program cannot exhaust the iPad.
-        // Explicit C++ runtime libs last so wasm-ld resolves iostream/STL against the matching
+        // The C++ runtime libs come last so wasm-ld resolves iostream/STL against the matching
         // no-exceptions ABI objects in the YoWASP sysroot (ordering matters for static archives).
-        args += ["-Wl,-z,stack-size=8388608", "-Wl,--max-memory=536870912", "-Wl,--initial-memory=33554432"]
-        if request.language == .cpp {
-            args += ["-lc++", "-lc++abi"]
+        let flags: [String: Any] = [
+            "target": "--target=wasm32-wasip1",
+            "optimization": request.optimization,
+            "c": ["driver": NativeLanguage.c.driver, "std": NativeLanguage.c.standardFlag,
+                  "extra": [String](), "libs": [String]()] as [String: Any],
+            "cpp": ["driver": NativeLanguage.cpp.driver, "std": NativeLanguage.cpp.standardFlag,
+                    "extra": ["-fno-exceptions", "-fno-rtti"], "libs": ["-lc++", "-lc++abi"]] as [String: Any],
+            "link": ["-lwasi-emulated-signal", "-Wl,-z,stack-size=8388608",
+                     "-Wl,--max-memory=536870912", "-Wl,--initial-memory=33554432"]
+        ]
+        var packages: [String: Any] = [:]
+        for (key, plan) in [("c", request.cPackages), ("cpp", request.cppPackages)] {
+            if let plan = plan {
+                packages[key] = ["files": plan.files, "sources": plan.sources, "args": plan.args] as [String: Any]
+            }
         }
-
-        var namespaced: [String: String] = [:]
-        for (path, contents) in files { namespaced["work/" + path] = contents }
-        let payload: [String: Any] = ["args": args, "files": namespaced, "output": "work/out.wasm"]
+        var project: [String: Any] = [
+            "entry": request.entry, "files": request.files, "skipped": request.skipped,
+            "support": support, "shim": ClangToolchain.runtimeShim,
+            "shimNames": ["c": NativeLanguage.c.runtimeShimName, "cpp": NativeLanguage.cpp.runtimeShimName],
+            "flags": flags, "packages": packages
+        ]
+        if let message = request.packageError { project["packageError"] = message }
+        let payload: [String: Any] = ["project": project, "output": "work/out.wasm"]
 
         trace = []
         processTerminated = false
@@ -285,15 +289,20 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
             let ok = (dict["ok"] as? Bool) ?? false
             let diagnostics = (dict["diagnostics"] as? String) ?? ""
             let reported = (dict["stage"] as? String) ?? "unknown"
+            let compiled = (dict["compiled"] as? [String]) ?? []
+            let notes = (dict["notes"] as? [String]) ?? []
+            let reused = (dict["reused"] as? Int) ?? 0
             if ok {
                 if let base64 = dict["wasm"] as? String, let data = Data(base64Encoded: base64), !data.isEmpty {
-                    return CompileResult(ok: true, diagnostics: diagnostics, wasm: data)
+                    return CompileResult(ok: true, diagnostics: diagnostics, wasm: data,
+                                         compiled: compiled, notes: notes, reused: reused)
                 }
                 return failed("decode-output", "The compiled module could not be decoded.")
             }
             // Errors in the user's program: show clang's diagnostics alone.
-            if reported == "compile" || reported == "link" {
-                return CompileResult(ok: false, diagnostics: diagnostics, wasm: nil, stage: reported)
+            if reported == "project" || reported == "compile" || reported == "link" {
+                return CompileResult(ok: false, diagnostics: diagnostics, wasm: nil, stage: reported,
+                                     compiled: compiled, notes: notes, reused: reused)
             }
             return failed(reported, diagnostics)
         } catch {

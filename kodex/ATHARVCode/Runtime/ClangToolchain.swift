@@ -28,6 +28,8 @@ struct CompileResult {
     let ok: Bool
     let diagnostics: String
     let wasm: Data?
+    /// "done", "compile", "link", or the toolchain step that failed.
+    var stage: String = "done"
 }
 
 /// Serves files from <app bundle>/Toolchain through the atharv:// scheme (offline, read-only).
@@ -115,7 +117,7 @@ private final class ToolchainMessageProxy: NSObject, WKScriptMessageHandler {
     weak var owner: ClangToolchain?
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let line = body["line"] as? String else { return }
-        owner?.onLog?(line)
+        owner?.record(line)
     }
 }
 
@@ -134,6 +136,50 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
     private let messageProxy = ToolchainMessageProxy()
     private var loadContinuation: CheckedContinuation<Void, Error>?
     private var idleWork: DispatchWorkItem?
+    /// Progress and page errors for the current compile; shown only when the toolchain itself fails.
+    private var trace: [String] = []
+    private var processTerminated = false
+
+    fileprivate func record(_ line: String) {
+        trace.append(line)
+        if trace.count > 40 { trace.removeFirst() }
+        NSLog("[Brace toolchain] %@", line)
+        onLog?(line)
+    }
+
+    /// Installed before host.js so that a script which fails to load or parse is still reported.
+    private static let errorHook = """
+    (function () {
+      function send(text) {
+        try { window.webkit.messageHandlers.atharv.postMessage({ type: 'log', line: text }); } catch (_) {}
+      }
+      window.addEventListener('error', function (e) {
+        var where = (e.filename || (e.target && e.target.src) || '?') + ':' + (e.lineno || 0) + ':' + (e.colno || 0);
+        send('page error: ' + (e.message || 'resource failed to load') + ' at ' + where
+             + (e.error && e.error.stack ? '\\n' + e.error.stack : ''));
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason;
+        send('unhandled rejection: ' + String(r) + (r && r.stack ? '\\n' + r.stack : ''));
+      });
+    })();
+    """
+
+    /// Keeps the exception details that `localizedDescription` throws away.
+    private static func describe(_ error: Error) -> String {
+        let e = error as NSError
+        var lines = ["\(e.domain) code \(e.code): \(e.localizedDescription)"]
+        for key in ["WKJavaScriptExceptionMessage", "WKJavaScriptExceptionSourceURL",
+                    "WKJavaScriptExceptionLineNumber", "WKJavaScriptExceptionColumnNumber"] {
+            if let value = e.userInfo[key] { lines.append("\(key): \(value)") }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func failed(_ stage: String, _ detail: String) -> CompileResult {
+        let log = trace.isEmpty ? "(none)" : trace.joined(separator: "\n")
+        return CompileResult(ok: false, diagnostics: "\(detail)\nToolchain log:\n\(log)", wasm: nil, stage: stage)
+    }
 
     /// True when host page and compiler resources are present in the app bundle.
     nonisolated static var isBundled: Bool {
@@ -193,30 +239,71 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
         for (path, contents) in files { namespaced["work/" + path] = contents }
         let payload: [String: Any] = ["args": args, "files": namespaced, "output": "work/out.wasm"]
 
+        trace = []
+        processTerminated = false
+        var stage = "load-host-page"
         do {
             let view = try await ensureWebView()
+            stage = "check-host-script"
+            // WebKit can report the page as loaded before the module script (host.js) has run,
+            // so wait for the function to exist instead of assuming it does.
+            let waitForHost = """
+            const deadline = Date.now() + 10000;
+            while (typeof window.atharvCompile !== 'function' && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+            return typeof window.atharvCompile;
+            """
+            let kind = try await view.callAsyncJavaScript(waitForHost,
+                                                         arguments: [:], in: nil, contentWorld: .page) as? String
+            guard kind == "function" else {
+                let result = failed(stage, "host.js did not load (window.atharvCompile is \(kind ?? "unknown")).")
+                teardown()
+                return result
+            }
+            stage = "run-compiler"
             let watchdog = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 300_000_000_000)
-                if !Task.isCancelled { self?.teardown() }
+                if !Task.isCancelled {
+                    self?.record("watchdog: no result after 300 s")
+                    self?.teardown()
+                }
             }
             defer { watchdog.cancel() }
-            let raw = try await view.callAsyncJavaScript("return await window.atharvCompile(request);",
-                                                         arguments: ["request": payload],
+            let script = """
+            try {
+              return await window.atharvCompile(request);
+            } catch (e) {
+              return { ok: false, stage: 'bridge', diagnostics: String(e) + '\\n' + ((e && e.stack) || '') };
+            }
+            """
+            let raw = try await view.callAsyncJavaScript(script, arguments: ["request": payload],
                                                          in: nil, contentWorld: .page)
             guard let dict = raw as? [String: Any] else {
-                return CompileResult(ok: false, diagnostics: "The toolchain returned an unexpected result.", wasm: nil)
+                return failed("bridge", "The toolchain returned an unexpected result: \(String(describing: raw))")
             }
             let ok = (dict["ok"] as? Bool) ?? false
             let diagnostics = (dict["diagnostics"] as? String) ?? ""
-            if ok, let base64 = dict["wasm"] as? String, let data = Data(base64Encoded: base64), !data.isEmpty {
-                return CompileResult(ok: true, diagnostics: diagnostics, wasm: data)
+            let reported = (dict["stage"] as? String) ?? "unknown"
+            if ok {
+                if let base64 = dict["wasm"] as? String, let data = Data(base64Encoded: base64), !data.isEmpty {
+                    return CompileResult(ok: true, diagnostics: diagnostics, wasm: data)
+                }
+                return failed("decode-output", "The compiled module could not be decoded.")
             }
-            return CompileResult(ok: false, diagnostics: diagnostics.isEmpty ? "Compilation failed." : diagnostics, wasm: nil)
+            // Errors in the user's program: show clang's diagnostics alone.
+            if reported == "compile" || reported == "link" {
+                return CompileResult(ok: false, diagnostics: diagnostics, wasm: nil, stage: reported)
+            }
+            return failed(reported, diagnostics)
         } catch {
+            var detail = ClangToolchain.describe(error)
+            if processTerminated {
+                detail += "\niOS ended the web content process. Memory pressure is a common reason, but this does not prove it."
+            }
+            let result = failed(stage, detail)
             teardown()
-            return CompileResult(ok: false,
-                                 diagnostics: "The C/C++ toolchain stopped unexpectedly (\(error.localizedDescription)). It may have run out of memory; try again or simplify the program.",
-                                 wasm: nil)
+            return result
         }
     }
 
@@ -228,6 +315,8 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: "atharv")
         messageProxy.owner = self
         configuration.userContentController.add(messageProxy, name: "atharv")
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: ClangToolchain.errorHook, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 2, height: 2), configuration: configuration)
         view.navigationDelegate = self
         view.alpha = 0.01
@@ -290,6 +379,8 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        processTerminated = true
+        record("web content process terminated")
         teardown()
     }
 

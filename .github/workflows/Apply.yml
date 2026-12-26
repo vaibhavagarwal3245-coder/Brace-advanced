@@ -1,0 +1,53 @@
+
+name: Apply Phase 5 patch
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - brace-phase5
+    paths:
+      - phase5.patch
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify Phase 4 base
+        run: |
+          set -euo pipefail
+
+          EXPECTED="e26614d"
+
+          if [ "$(git rev-parse HEAD^)" != "$(git rev-parse "$EXPECTED")" ]; then
+            echo "ERROR: This branch is not based directly on Phase 4 commit $EXPECTED."
+            echo "Patch was NOT applied."
+            exit 1
+          fi
+
+          echo "PASS: Correct Phase 4 base."
+
+      - name: Apply Phase 5 patch and push
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          cp phase5.patch "$RUNNER_TEMP/phase5.patch"
+
+          git am "$RUNNER_TEMP/phase5.patch"
+
+          git rm -q phase5.patch
+          git commit -qm "Remove applied Phase 5 patch file"
+
+          git push

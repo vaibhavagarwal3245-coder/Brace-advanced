@@ -212,6 +212,17 @@ final class ExecutionService: ObservableObject {
 
     private static let textExtensions: Set<String> = ["c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inc", "inl", "tpp", "ipp"]
 
+    /// Comments and string/character literals: text that must not count when looking for main(.
+    /// Group 1 matches numbers so the separators in 1'000 are not read as character literals.
+    /// tests/phase2/run_phase2.mjs reads this same pattern.
+    private static let nonCodePattern = #"//(?:\\\r?\n|[^\n])*|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|(?<!\w)(\.?[0-9](?:'?[\w.])*)|(?<!\w)(?:u8|[uUL])?R"([^()\\\s]{0,16})\([\s\S]*?\)\2"|"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*'"#
+
+    /// True when the source has `main(` in actual code, so it is a separate program.
+    static func definesMain(_ source: String) -> Bool {
+        let code = source.replacingOccurrences(of: nonCodePattern, with: "$1 ", options: .regularExpression)
+        return code.range(of: #"\bmain\s*\("#, options: .regularExpression) != nil
+    }
+
     /// The selected file is the entry point. Other sources of the same language in the same folder
     /// that do not define main() are compiled and linked too; every header in the project is available.
     static func gatherSources(projectURL: URL, selected: URL, language: NativeLanguage)
@@ -252,7 +263,7 @@ final class ExecutionService: ObservableObject {
             let ext = (path as NSString).pathExtension.lowercased()
             guard language.sourceExtensions.contains(ext),
                   (path as NSString).deletingLastPathComponent == directory,
-                  text.range(of: #"\bmain\s*\("#, options: .regularExpression) == nil else { continue }
+                  !definesMain(text) else { continue }
             sources.append(path)
         }
         return (files, sources, nil)

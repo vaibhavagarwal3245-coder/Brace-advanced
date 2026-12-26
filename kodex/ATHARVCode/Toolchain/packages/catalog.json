@@ -4577,7 +4577,8 @@
     "cpp"
    ],
    "include": [
-    "include"
+    "include",
+    "include/SDL2"
    ],
    "sources": [
     "src/brace_sdl.c",

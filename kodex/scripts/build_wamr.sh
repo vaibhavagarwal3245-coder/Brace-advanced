@@ -7,7 +7,7 @@ source scripts/deps.env
 OUT="Vendor/wamr"
 # The stamp covers the build configuration too, so changing scripts/wamr_flags.cmake forces a rebuild.
 STAMP="${WAMR_TAG}-$(cat scripts/wamr_flags.cmake scripts/wamr_eh_flags.cmake patches/wamr-eh-rethrow.patch \
-  ATHARVCode/Runtime/{WasmRunner.c,WasmRunner.h,BraceHost.c,BraceHost.h} | shasum -a 256 | cut -c1-12)"
+  ATHARVCode/Runtime/{WasmRunner.c,WasmRunner.h,BraceHost.c,BraceHost.h} scripts/build_wamr.sh scripts/check_eh_exports.sh | shasum -a 256 | cut -c1-12)"
 if [ -f "$OUT/iphoneos/libvmlib.a" ] && [ -f "$OUT/iphonesimulator/libvmlib.a" ] &&\
    [ -f "$OUT/iphoneos/libatharv_eh.a" ] && [ -f "$OUT/iphonesimulator/libatharv_eh.a" ] && [ "$(cat "$OUT/.version" 2>/dev/null)" = "$STAMP" ]; then
   echo "WAMR ${STAMP} already built."; exit 0
@@ -70,15 +70,13 @@ build_eh () {
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
   cmake --build "$B" --target vmlib -j "$(sysctl -n hw.ncpu)"
   for f in WasmRunner BraceHost; do
-    xcrun --sdk "$SDK" clang -arch arm64 "$MIN" -O2 -DATHARV_EH_ENGINE -I"$SRC/core/iwasm/include" \
+    xcrun --sdk "$SDK" clang -arch arm64 "$MIN" -O2 -fno-common -DATHARV_EH_ENGINE -I"$SRC/core/iwasm/include" \
       -IATHARVCode/Runtime -c "ATHARVCode/Runtime/$f.c" -o "$B/$f.o"
   done
   printf '_atharv_eh_wasm_run\n_atharv_eh_wasm_request_stop\n' > "$B/exports.txt"
   xcrun --sdk "$SDK" ld -r -arch arm64 -platform_version "$PLAT" 16.0 "$(xcrun --sdk "$SDK" --show-sdk-version)" \
     "$B/WasmRunner.o" "$B/BraceHost.o" -force_load "$B/libvmlib.a" -exported_symbols_list "$B/exports.txt" -o "$B/engine.o"
-  local LEAKED
-  LEAKED=$(nm -gU "$B/engine.o" | awk '{print $NF}' | grep -v '^_atharv_eh_wasm_' || true)
-  [ -z "$LEAKED" ] || { echo "error: exception engine exports extra symbols:"; echo "$LEAKED" | head; exit 1; }
+  bash scripts/check_eh_exports.sh "$B/engine.o"
   xcrun --sdk "$SDK" libtool -static -o "$OUT/$SDK/libatharv_eh.a" "$B/engine.o"
 }
 

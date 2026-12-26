@@ -39,3 +39,8 @@ and `throw;` lose the exception. patches/wamr-eh-rethrow.patch is the one-line f
 
 ## Not verified
 The iOS engine build (Apple ld -r in scripts/build_wamr.sh), Swift changes, the IPA, and anything on an iPad.
+
+## Fix: iOS engine build exported g_shared_memory_lock
+The lock in WAMR's wasm_shared_memory.c is an uninitialized global. As a "common" symbol it ignores the export
+list. The exception engine is now built with -fno-common, and scripts/check_eh_exports.sh requires exactly the
+two atharv_eh_* symbols, on iOS and in the Linux test build (which forces -fcommon to reproduce the problem).

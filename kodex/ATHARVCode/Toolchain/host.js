@@ -63,16 +63,50 @@ function lookup(tree, path) {
   return node;
 }
 
+/// Full text of a thrown value. WebKit's `stack` omits the name and message, so add them.
+export function describeError(error) {
+  if (!error || typeof error !== 'object') return String(error);
+  const head = (error.name || 'Error') + ': ' + (error.message || '(no message)');
+  const stack = error.stack ? String(error.stack) : '(no stack trace)';
+  return stack.startsWith(head) ? stack : head + '\n' + stack;
+}
+
+/// Runs only after a load failure: shows how each compiler resource is being served.
+async function probeResources() {
+  const names = ['bundle.js', 'llvm.core.wasm', 'llvm.core2.wasm', 'llvm.core3.wasm', 'llvm.core4.wasm', 'llvm-resources.tar'];
+  const lines = [];
+  for (const name of names) {
+    try {
+      const response = await fetch('./clang/gen/' + name);
+      lines.push(name + ': HTTP ' + response.status + ', type ' + response.headers.get('content-type')
+        + ', length ' + response.headers.get('content-length'));
+      if (response.body) await response.body.cancel();
+    } catch (error) {
+      lines.push(name + ': fetch failed: ' + ((error && error.message) || error));
+    }
+  }
+  return lines.join('\n');
+}
+
 async function init(loader) {
   if (toolchain) return { ok: true };
   if (!initPromise) {
     initPromise = (async () => {
       const started = performance.now();
-      post({ type: 'log', line: 'Loading C/C++ toolchain (first use takes a few seconds)…' });
-      const module = await (loader ? loader() : import(BUNDLE_URL));
-      await module.runClang();               // fetches and prepares all toolchain resources
-      toolchain = module;
-      post({ type: 'log', line: 'Toolchain ready in ' + Math.round(performance.now() - started) + ' ms.' });
+      let step = 'load (fetch and compile the compiler WebAssembly)';
+      try {
+        post({ type: 'log', line: 'Loading C/C++ toolchain (first use takes a few seconds)…' });
+        const module = await (loader ? loader() : import(BUNDLE_URL));
+        post({ type: 'log', line: 'stage: compiler loaded' });
+        step = 'initialise (unpack the sysroot)';
+        await module.runClang();               // fetches and prepares all toolchain resources
+        toolchain = module;
+        post({ type: 'log', line: 'Toolchain ready in ' + Math.round(performance.now() - started) + ' ms.' });
+      } catch (error) {
+        let report = 'Failed step: ' + step + '\n' + describeError(error);
+        if (!loader) report += '\n' + await probeResources();
+        throw new Error(report);
+      }
     })();
   }
   try {
@@ -80,30 +114,44 @@ async function init(loader) {
     return { ok: true };
   } catch (error) {
     initPromise = null;
-    return { ok: false, error: String((error && error.stack) || error) };
+    return { ok: false, error: String((error && error.message) || error) };
   }
 }
 
+function failure(stage, diagnostics, exitCode = null) {
+  return { ok: false, stage, diagnostics, exitCode, wasm: '' };
+}
+
 export async function compile(request, loader) {
-  const ready = await init(loader);
-  if (!ready.ok) {
-    return { ok: false, stage: 'init', diagnostics: 'Toolchain failed to load:\n' + ready.error, wasm: '' };
-  }
-  const decoder = new TextDecoder();
+  let stage = 'prepare';
   let diagnostics = '';
-  const sink = (bytes) => { if (bytes) diagnostics += decoder.decode(bytes, { stream: true }); };
-  const tree = buildTree(normalizeIncludes(request.files));
   try {
+    const tree = buildTree(normalizeIncludes(request.files));
+
+    stage = 'init';
+    const ready = await init(loader);
+    if (!ready.ok) return failure('init', 'Toolchain failed to load:\n' + ready.error);
+
+    stage = 'compile';
+    post({ type: 'log', line: 'stage: compile and link' });
+    const decoder = new TextDecoder();
+    const sink = (bytes) => { if (bytes) diagnostics += decoder.decode(bytes, { stream: true }); };
     const output = await toolchain.runClang(request.args, tree, { stdout: sink, stderr: sink, decodeASCII: false });
+
+    stage = 'output';
     const wasm = lookup(output, request.output);
     if (!(wasm instanceof Uint8Array) || wasm.length === 0) {
-      return { ok: false, stage: 'link', diagnostics: diagnostics + '\nThe compiler produced no output file.', wasm: '' };
+      return failure('link', diagnostics + '\nThe compiler produced no output file.');
     }
+    post({ type: 'log', line: 'stage: output is ' + wasm.length + ' bytes' });
     return { ok: true, stage: 'done', diagnostics, wasm: toBase64(wasm) };
   } catch (error) {
-    const code = error && typeof error.code !== 'undefined' ? error.code : null;
-    const extra = diagnostics.trim().length > 0 ? '' : String((error && error.message) || error);
-    return { ok: false, stage: 'compile', diagnostics: diagnostics + extra, exitCode: code, wasm: '' };
+    // A numeric exit code means clang or wasm-ld ran and rejected the program. Anything else is a crash.
+    if (stage === 'compile' && error && typeof error.code === 'number') {
+      const kind = diagnostics.includes('wasm-ld:') ? 'link' : 'compile';
+      return failure(kind, diagnostics || String(error.message), error.code);
+    }
+    return failure(stage === 'compile' ? 'compiler-crash' : stage, diagnostics + '\n' + describeError(error));
   }
 }
 

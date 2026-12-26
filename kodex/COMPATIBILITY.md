@@ -8,7 +8,7 @@
 
 ## Architecture
 C/C++ is wasm32-wasip1, compiled in a hidden WKWebView, interpreted by WAMR. No native libraries can be
-loaded, so every package is source compiled with the program. Flags: -fno-exceptions -fno-rtti
+loaded, so every package is source compiled with the program. Flags: -frtti -fno-exceptions
 -D_WASI_EMULATED_SIGNAL -lwasi-emulated-signal; 8 MiB stack, 32 MiB initial / 512 MiB max memory.
 Display: guest -> host module "brace" -> BraceDisplayModel -> Toolchain/display.html. Python uses the same
 event queue and display (`import brace_graphics`).
@@ -25,7 +25,7 @@ event queue and display (`import brace_graphics`).
 | sdl2 (+ttf) | brace-1 | compatibility subset, not upstream SDL2; needs no download |
 | SQLite | built in | existing host connector; not retested in this change |
 
-Not supported: CLI11 and argparse (require exceptions), range-v3 all.hpp (needs RTTI), Boost and OpenSSL
+Not supported: CLI11 and argparse (require exceptions), range-v3 all.hpp (not retested since RTTI was enabled), Boost and OpenSSL
 (not attempted; OpenSSL would need its own cross-build).
 
 ## Standard library

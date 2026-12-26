@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { cppExtra } from '../flags.mjs';
 
 export const root = new URL('../../', import.meta.url).pathname;
 export const tc = root + 'ATHARVCode/Toolchain';
@@ -12,7 +13,7 @@ const { compile } = await import(tc + '/host.js');
 const swift = fs.readFileSync(root + 'ATHARVCode/Runtime/ClangToolchain.swift', 'utf8').replace(/\r/g, '');
 
 // Fail loudly if the app's flags drift away from what is mirrored below.
-for (const flag of ['--target=wasm32-wasip1', '-std=gnu17', '-std=gnu++20', '-D_WASI_EMULATED_SIGNAL', '-fno-exceptions', '-fno-rtti',
+for (const flag of ['--target=wasm32-wasip1', '-std=gnu17', '-std=gnu++20', '-D_WASI_EMULATED_SIGNAL', 
   '-lwasi-emulated-signal', 'stack-size=8388608', 'max-memory=536870912', 'initial-memory=33554432', '-lc++abi']) {
   assert.ok((swift + fs.readFileSync(tc + '/project.js', 'utf8')).includes(flag), 'the app no longer contains ' + flag);
 }
@@ -54,7 +55,7 @@ export async function buildApp({ files, entry, packages = [], skipped = {}, std 
     flags: {
       target: '--target=wasm32-wasip1', optimization: '-O1',
       c: { driver: 'clang', std: isC && std ? '-std=' + std : '-std=gnu17', extra: [], libs: [] },
-      cpp: { driver: 'clang++', std: !isC && std ? '-std=' + std : '-std=gnu++20', extra: ['-fno-exceptions', '-fno-rtti'], libs: ['-lc++', '-lc++abi'] },
+      cpp: { driver: 'clang++', std: !isC && std ? '-std=' + std : '-std=gnu++20', extra: cppExtra, libs: ['-lc++', '-lc++abi'] },
       link: ['-lwasi-emulated-signal', '-Wl,-z,stack-size=8388608', '-Wl,--max-memory=536870912', '-Wl,--initial-memory=33554432'],
     },
     packages: { c: isC ? packagePlan(packages, 'c') : undefined, cpp: packagePlan(packages, 'cpp') },

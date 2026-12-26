@@ -213,8 +213,9 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
         // YoWASP ships the *no-exceptions* build of libc++ / libc++abi
         // (cxa_noexception.cpp.obj). Clang defaults to -fexceptions for C++,
         // which emits calls to __cxa_allocate_exception / __cxa_throw that
-        // do not exist in that sysroot. -fno-exceptions / -fno-rtti are
-        // therefore required for any C++ program to link.
+        // do not exist in that sysroot. -fno-exceptions is
+        // therefore required for any C++ program that uses exceptions to link.
+        // RTTI needs nothing extra: libc++abi already contains the type_info support.
         // 8 MiB program stack, memory capped at 512 MiB so a runaway program cannot exhaust the iPad.
         // The C++ runtime libs come last so wasm-ld resolves iostream/STL against the matching
         // no-exceptions ABI objects in the YoWASP sysroot (ordering matters for static archives).
@@ -224,7 +225,7 @@ final class ClangToolchain: NSObject, WKNavigationDelegate {
             "c": ["driver": NativeLanguage.c.driver, "std": NativeLanguage.c.standardFlag,
                   "extra": [String](), "libs": [String]()] as [String: Any],
             "cpp": ["driver": NativeLanguage.cpp.driver, "std": NativeLanguage.cpp.standardFlag,
-                    "extra": ["-fno-exceptions", "-fno-rtti"], "libs": ["-lc++", "-lc++abi"]] as [String: Any],
+                    "extra": ["-frtti", "-fno-exceptions"], "libs": ["-lc++", "-lc++abi"]] as [String: Any],
             "link": ["-lwasi-emulated-signal", "-Wl,-z,stack-size=8388608",
                      "-Wl,--max-memory=536870912", "-Wl,--initial-memory=33554432"]
         ]

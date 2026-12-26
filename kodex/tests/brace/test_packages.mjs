@@ -1,5 +1,6 @@
 // Installs every catalog package from its real URL (checksummed, cached for offline reuse), compiles
 // its smoke program with the catalog's flags and runs it. Needs @yowasp/clang next to this file.
+import { cppExtra } from '../flags.mjs';
 import {runClang} from '@yowasp/clang'; import fs from 'fs'; import path from 'path'; import crypto from 'crypto'; import {execFileSync} from 'child_process';
 import {buildTree, normalizeIncludes} from '../../ATHARVCode/Toolchain/host.js';
 const P = (process.env.KODEX || new URL('../..', import.meta.url).pathname) + '/ATHARVCode/Toolchain/packages', T = (process.env.KODEX || new URL('../..', import.meta.url).pathname) + '/tests/brace';
@@ -24,7 +25,7 @@ for (const p of packages.filter(p => p.name !== "sdl2" && (!process.env.ONLY || 
     files['work/main.cpp'] = fs.readFileSync(`${T}/smoke/${key}.cpp`, 'utf8');
     const extra = p.bundle.map(b => { const n = b.split('/').slice(1).join('/'); files[pre + n] = fs.readFileSync(`${P}/${b}`, 'utf8'); return pre + n; });
     const s = b => { if (b) diag += new TextDecoder().decode(b); };
-    const out = await runClang(['clang++', '--target=wasm32-wasip1', '-std=gnu++20', '-O1', '-fno-exceptions', '-fno-rtti', '-D_WASI_EMULATED_SIGNAL', '-Iwork',
+    const out = await runClang(['clang++', '--target=wasm32-wasip1', '-std=gnu++20', '-O1', ...cppExtra, '-D_WASI_EMULATED_SIGNAL', '-Iwork',
       'work/main.cpp', ...p.sources.map(x => pre + x), ...extra, ...p.include.map(i => `-I${pre}${i}`), ...p.args, ...p.libs, '-lwasi-emulated-signal',
       '-o', 'work/out.wasm', '-Wl,-z,stack-size=8388608'], buildTree(normalizeIncludes(files)), {stdout: s, stderr: s, decodeASCII: false});
     fs.writeFileSync(`p_${key}.wasm`, out.work['out.wasm']);

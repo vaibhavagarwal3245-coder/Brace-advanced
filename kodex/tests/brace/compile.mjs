@@ -1,4 +1,5 @@
 // Compiles a test project with the same flags the app uses. usage: node compile.mjs <dir> <out.wasm>
+import { cppExtra } from '../flags.mjs';
 import {runClang} from '@yowasp/clang'; import fs from 'fs'; import path from 'path';
 import {buildTree, normalizeIncludes} from '../../ATHARVCode/Toolchain/host.js';
 const R = (process.env.KODEX || new URL('../..', import.meta.url).pathname), P = R + '/ATHARVCode/Toolchain/packages';
@@ -13,7 +14,7 @@ if (fs.readFileSync(sources.length ? path.join(dir, path.basename(sources[0])) :
   add(`${P}/sdl2/src/stb_truetype.h`, 'deps/sdl2/src/stb_truetype.h');
 }
 let d = ''; const s = b => { if (b) d += new TextDecoder().decode(b); };
-const args = ['clang++', '--target=wasm32-wasip1', '-std=gnu++20', '-O2', '-Iwork', '-Iwork/deps/sdl2/include', '-fno-exceptions', '-fno-rtti',
+const args = ['clang++', '--target=wasm32-wasip1', '-std=gnu++20', '-O2', '-Iwork', '-Iwork/deps/sdl2/include', ...cppExtra,
   '-D_WASI_EMULATED_SIGNAL', ...sources, '-o', 'work/out.wasm', '-Wl,-z,stack-size=8388608', '-Wl,--max-memory=536870912', '-Wl,--initial-memory=33554432',
   '-lwasi-emulated-signal', '-lc++', '-lc++abi'];
 try { const o = await runClang(args, buildTree(normalizeIncludes(files)), {stdout: s, stderr: s, decodeASCII: false});

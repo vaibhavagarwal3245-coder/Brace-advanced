@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cases } from './cases.mjs';
+import { cppExtra } from '../flags.mjs';
 
 import { buildApp, packagePlan, shim, sqlite, root, tc } from '../phase3/app.mjs';
 const { runClang, runLLVM } = await import(tc + '/clang/gen/bundle.js');
@@ -16,7 +17,7 @@ const { planProject } = await import(tc + '/project.js');
 function appArgs(t, sources, extra) {
   const cpp = t.lang === 'cpp';
   return [cpp ? 'clang++' : 'clang', '--target=wasm32-wasip1', '-std=' + (t.std ?? (cpp ? 'gnu++20' : 'gnu17')), '-O1', '-Iwork',
-    '-D_WASI_EMULATED_SIGNAL', '-o', 'work/out.wasm', ...(cpp ? ['-fno-exceptions', '-fno-rtti'] : []),
+    '-D_WASI_EMULATED_SIGNAL', '-o', 'work/out.wasm', ...(cpp ? cppExtra : []),
     ...sources.map((s) => 'work/' + s), ...extra, '-lwasi-emulated-signal',
     '-Wl,-z,stack-size=8388608', '-Wl,--max-memory=536870912', '-Wl,--initial-memory=33554432',
     ...(cpp ? ['-lc++', '-lc++abi'] : [])];
@@ -56,7 +57,7 @@ async function build(t) {
     for (const [i, member] of t.library.entries()) {
       const c = await tool(runClang, [t.lang === 'cpp' ? 'clang++' : 'clang', '-c', '--target=wasm32-wasip1',
         '-std=' + (t.lang === 'cpp' ? 'gnu++20' : 'gnu17'), '-O1', '-Iwork',
-        ...(t.lang === 'cpp' ? ['-fno-exceptions', '-fno-rtti'] : []), 'work/' + member, '-o', `work/m${i}.o`], all);
+        ...(t.lang === 'cpp' ? cppExtra : []), 'work/' + member, '-o', `work/m${i}.o`], all);
       if (!c.ok) return { error: c.diag };
       objects[`m${i}.o`] = c.out.work[`m${i}.o`];
     }

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - brace-phase5-exceptions
+      - brace-phase5
     paths:
       - phase5.patch
 

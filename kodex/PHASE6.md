@@ -23,6 +23,10 @@
 - Changed new-file and new-folder creation to target the currently browsed folder.
 - Added a parent-folder control and current-folder path display.
 - Increased the editor font size for improved C/C++ readability.
+- Updated the shared graphics canvas to stay centered at a stable fixed position as the viewport changes.
+- Changed touch dispatch to send one SDL mouse event sequence per finger interaction, avoiding duplicate finger+mouse activation for apps that handle both input APIs.
+- Removed automatic hidden-input focus when switching to terminal mode; the on-screen keyboard now opens only after the user taps the Keyboard control.
+- Added regression assertions for single-dispatch touch input and no automatic keyboard focus on terminal display.
 
 ## Still required before Phase 6 is complete
 

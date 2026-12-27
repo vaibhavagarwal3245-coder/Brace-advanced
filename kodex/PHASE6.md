@@ -45,3 +45,10 @@
 - Add grammar-selection and highlighting tests for C/C++, Python, Java, Swift, Lua, SQL, JavaScript, TypeScript/TSX, HTML, CSS, and JSON, including comments, strings, literals, operators, and malformed/incomplete source while typing.
 - Verify that project-wide C/C++ compilation still works for files nested at arbitrary depth.
 - Build the IPA and manually test on iPad.
+
+
+## SQL result-table presentation
+
+- [x] Replace the minimal pipe-separated SQL result display with a full bordered grid using box-drawing characters.
+- [x] Draw outer borders, vertical cell boundaries, header separators, and row separators; preserve monospaced alignment and existing output colours.
+- [ ] Verify table rendering on the iPad at narrow and wide terminal sizes, including long values, NULLs, and empty result sets.

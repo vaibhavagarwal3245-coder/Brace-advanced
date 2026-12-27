@@ -43,7 +43,7 @@ struct ContentView: View {
     /// .sql / database files open as a pure SQL terminal: no editor, just the prompt.
     private var isSQLFile: Bool {
         guard let ext = store.selectedFile?.pathExtension.lowercased() else { return false }
-        return ["sql", "db", "sqlite", "sqlite3"].contains(ext)
+        return ["db", "sqlite", "sqlite3"].contains(ext)
     }
 
     private func enterSQLScreenIfNeeded() {
@@ -281,6 +281,14 @@ struct ContentView: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
+    /// Extensions with bundled Tree-sitter grammars and Runestone highlight queries.
+    private static let treeSitterExtensions: Set<String> = [
+        "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "hxx",
+        "py", "pyw", "java", "swift", "lua", "sql",
+        "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx",
+        "html", "htm", "css", "json", "ipynb"
+    ]
+
     private var editorArea: some View {
         VStack(spacing: 0) {
             if showSearch {
@@ -300,7 +308,7 @@ struct ContentView: View {
                     Spacer()
                     Text(url.pathExtension.uppercased()).font(.caption2.bold()).foregroundStyle(Self.accent)
                 }.padding(.horizontal, 14).padding(.vertical, 7)
-                if ["c", "h", "cc", "cpp", "cxx", "hpp", "hh", "hxx"].contains(url.pathExtension.lowercased()) {
+                if Self.treeSitterExtensions.contains(url.pathExtension.lowercased()) {
                     TreeSitterCodeEditorView(text: Binding(
                         get: { store.content(for: url) },
                         set: { store.update($0, for: url) }

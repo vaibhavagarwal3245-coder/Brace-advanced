@@ -300,10 +300,17 @@ struct ContentView: View {
                     Spacer()
                     Text(url.pathExtension.uppercased()).font(.caption2.bold()).foregroundStyle(Self.accent)
                 }.padding(.horizontal, 14).padding(.vertical, 7)
-                CodeEditorView(text: Binding(
-                    get: { store.content(for: url) },
-                    set: { store.update($0, for: url) }
-                ), fileExtension: url.pathExtension)
+                if ["c", "h", "cc", "cpp", "cxx", "hpp", "hh", "hxx"].contains(url.pathExtension.lowercased()) {
+                    TreeSitterCodeEditorView(text: Binding(
+                        get: { store.content(for: url) },
+                        set: { store.update($0, for: url) }
+                    ), fileExtension: url.pathExtension)
+                } else {
+                    CodeEditorView(text: Binding(
+                        get: { store.content(for: url) },
+                        set: { store.update($0, for: url) }
+                    ), fileExtension: url.pathExtension)
+                }
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "sparkles").font(.system(size: 34)).foregroundStyle(Self.glow)

@@ -2,7 +2,8 @@
 // Everything is loaded from the app bundle through the custom atharv:// scheme; no network.
 // The compiler is the YoWASP Clang/LLD npm package (clang built for WASI, with a wasm32-wasip1 sysroot).
 
-import { buildProject, EH_LIBRARIES } from './project.js';
+import { buildProject, EH_LIBRARIES, ehFileName } from './project.js';
+import { libraryProblem } from './archive.js';
 
 const BUNDLE_URL = './clang/gen/bundle.js';
 
@@ -126,24 +127,29 @@ function failure(stage, diagnostics, exitCode = null) {
 
 let ehLibraries = null;
 
-/// The exception-enabled runtime libraries, or null when this build does not contain them.
+/// Reads a file from Toolchain/eh.
+async function readEhFile(name) {
+  const url = new URL('./eh/' + name, import.meta.url);
+  if (url.protocol === 'file:') {   // tests under Node
+    const { readFile } = await import('node:fs/promises');
+    return new Uint8Array(await readFile(url));
+  }
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('eh/' + name + ': HTTP ' + response.status);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+/// The exception-enabled runtime libraries. Throws, naming the file, if one is missing or damaged.
 async function loadEhLibraries() {
   if (ehLibraries) return ehLibraries;
-  try {
-    const entries = await Promise.all(EH_LIBRARIES.map(async (name) => {
-      const url = new URL('./eh/' + name, import.meta.url);
-      if (url.protocol === 'file:') {   // tests under Node
-        const { readFile } = await import('node:fs/promises');
-        return [name, new Uint8Array(await readFile(url))];
-      }
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(name + ': HTTP ' + response.status);
-      return [name, new Uint8Array(await response.arrayBuffer())];
-    }));
-    ehLibraries = Object.fromEntries(entries);
-  } catch (error) {
-    post({ type: 'log', line: 'exception libraries unavailable: ' + describeError(error) });
-  }
+  const manifest = JSON.parse(new TextDecoder().decode(await readEhFile('manifest.json')));
+  const entries = await Promise.all(EH_LIBRARIES.map(async (name) => {
+    const bytes = await readEhFile(ehFileName(name));
+    const problem = await libraryProblem(bytes, manifest[name]);
+    if (problem) throw new Error('eh/' + ehFileName(name) + ': ' + problem);
+    return [name, bytes];
+  }));
+  ehLibraries = Object.fromEntries(entries);
   return ehLibraries;
 }
 

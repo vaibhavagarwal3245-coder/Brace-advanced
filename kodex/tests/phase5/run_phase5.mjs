@@ -1,6 +1,7 @@
 // Usage: node run_phase5.mjs <host-binary>. Builds through the app's host.js and project.js, runs on WasmRunner.c.
 import { buildApp, runWasm } from '../phase3/app.mjs';
 import { cases } from './cases.mjs';
+import { spawnSync } from 'node:child_process';
 
 let failed = 0;
 for (const t of cases) {
@@ -19,4 +20,5 @@ for (const t of cases) {
   console.log(`${reason ? 'FAIL' : 'PASS'}  ${t.name}${reason ? '\n      ' + reason : ''}`);
 }
 console.log(`\n${cases.length - failed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+const archives = spawnSync(process.execPath, [new URL('./archive_check.mjs', import.meta.url).pathname], { stdio: 'inherit' });
+process.exit(failed || archives.status !== 0 ? 1 : 0);

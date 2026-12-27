@@ -180,6 +180,8 @@ export function planProject({ files, entry, skipped = {} }) {
 // exceptions: -fwasm-exceptions with the libraries from scripts/build_eh_runtime.mjs; classic interpreter.
 // A program is built with exactly one of them.
 export const EH_LIBRARIES = ['libc++.a', 'libc++abi.a', 'libunwind.a'];
+// Inside the app they are not named *.a, so that Apple build tools leave the WebAssembly archives alone.
+export const ehFileName = (library) => library.replace(/\.a$/, '.wasmlib');
 const EH_WORD = /\b(throw|try|catch|__cpp_exceptions|__EXCEPTIONS|exception_ptr|current_exception|make_exception_ptr|rethrow_exception|uncaught_exceptions?|throw_with_nested|rethrow_if_nested|\w*THROWS?(?:_\w+)?)\b/;
 const EH_DISABLED = /with exceptions disabled/;
 // Catalog flags that switch a library's exceptions off.
@@ -243,7 +245,13 @@ export async function buildProject(request, run, rewrite = (files) => files, loa
     // Only this diagnostic justifies a retry; every other error is reported as it is.
     if (!EH_DISABLED.test(result.diagnostics)) return { ...result, profile: 'standard' };
   }
-  const libraries = await loadLibraries?.();
+  let libraries;
+  try {
+    libraries = await loadLibraries?.();
+  } catch (error) {
+    return { ok: false, stage: 'project', notes: plan.notes, compiled: [], reused: 0, profile: 'exceptions',
+      diagnostics: 'The exception libraries in this build are unusable: ' + error.message };
+  }
   if (!libraries) {
     return { ok: false, stage: 'project', notes: plan.notes, compiled: [], reused: 0, profile: 'exceptions',
       diagnostics: 'This program uses C++ exceptions, but the exception libraries are not in this build.' };

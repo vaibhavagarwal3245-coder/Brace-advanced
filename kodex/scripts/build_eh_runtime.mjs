@@ -4,6 +4,7 @@
 // Normally run through scripts/build_eh_runtime.sh.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 const [llvm, out] = process.argv.slice(2);
 if (!llvm || !out) throw new Error('usage: node build_eh_runtime.mjs <llvm-project> <out>');
@@ -51,6 +52,8 @@ const libraries = {
 };
 
 fs.mkdirSync(out, { recursive: true });
+const { ehFileName } = await import(new URL('../ATHARVCode/Toolchain/project.js', import.meta.url));
+const manifest = {};
 for (const [name, units] of Object.entries(libraries)) {
   const members = {};
   for (const [index, [source, driver, flags]] of units.entries()) {
@@ -59,6 +62,9 @@ for (const [name, units] of Object.entries(libraries)) {
     members[object] = result.files.o[object];
   }
   const archive = await tool(runLLVM, ['llvm', 'ar', 'rcsD', name, ...Object.keys(members)], members);
-  fs.writeFileSync(path.join(out, name), archive.files[name]);
+  const bytes = archive.files[name];
+  fs.writeFileSync(path.join(out, ehFileName(name)), bytes);
+  manifest[name] = { size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   console.log(`${name}: ${units.length} objects, ${archive.files[name].length} bytes`);
 }
+fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

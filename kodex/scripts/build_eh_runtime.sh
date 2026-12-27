@@ -7,7 +7,7 @@ source scripts/deps.env
 
 DEST="ATHARVCode/Toolchain/eh"
 STAMP="${YOWASP_CLANG_VERSION}-${LLVM_RUNTIME_COMMIT}-$(cat scripts/build_eh_runtime.mjs | git hash-object --stdin)"
-if [ -f "$DEST/libc++.a" ] && [ "$(cat "$DEST/.version" 2>/dev/null)" = "$STAMP" ]; then
+if [ "$(cat "$DEST/.version" 2>/dev/null)" = "$STAMP" ] && node scripts/check_eh_libs.mjs; then
   echo "Exception runtime already built."; exit 0
 fi
 SRC="build/llvm-runtime"
@@ -18,5 +18,6 @@ git -C "$SRC" sparse-checkout set libunwind libcxxabi libcxx/src libc/shared lib
 git -C "$SRC" fetch -q --depth 1 --filter=blob:none origin "$LLVM_RUNTIME_COMMIT"
 git -C "$SRC" checkout -q FETCH_HEAD
 node scripts/build_eh_runtime.mjs "$SRC" "$DEST"
+node scripts/check_eh_libs.mjs
 cp "$SRC/libcxx/LICENSE.TXT" "$DEST/LICENSE.TXT" 2>/dev/null || true
 echo "$STAMP" > "$DEST/.version"

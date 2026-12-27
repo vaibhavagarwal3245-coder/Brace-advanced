@@ -44,3 +44,9 @@ The iOS engine build (Apple ld -r in scripts/build_wamr.sh), Swift changes, the 
 The lock in WAMR's wasm_shared_memory.c is an uninitialized global. As a "common" symbol it ignores the export
 list. The exception engine is now built with -fno-common, and scripts/check_eh_exports.sh requires exactly the
 two atharv_eh_* symbols, on iOS and in the Linux test build (which forces -fcommon to reproduce the problem).
+
+## Fix: "truncated or malformed archive" for __eh/libc++.a on device
+A libc++.a one or more bytes short produces exactly that wasm-ld message; a freshly built one links. Where the
+bytes were lost has not been proven. The libraries are now shipped as *.wasmlib (so Apple tools do not treat them
+as static libraries), COPY_PHASE_STRIP is NO, and eh/manifest.json records size and SHA-256.
+scripts/check_eh_libs.mjs checks them after the build, inside the .app and inside the IPA; host.js checks on load.

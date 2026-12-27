@@ -6,8 +6,14 @@ const post = (m) => { try { window.webkit.messageHandlers.brace.postMessage(m); 
 const send = (type, f = {}) => post({ k: 'event', type, code: 0, x: 0, y: 0, mod: 0, text: '', ...f });
 
 function fit() {
-  const s = Math.min(innerWidth / canvas.width, (innerHeight - 40) / canvas.height);
-  canvas.style.width = canvas.width * s + 'px'; canvas.style.height = canvas.height * s + 'px';
+  const viewport = window.visualViewport;
+  const width = viewport ? viewport.width : innerWidth;
+  const height = viewport ? viewport.height : innerHeight;
+  const s = Math.min(width / canvas.width, height / canvas.height);
+  canvas.style.width = canvas.width * s + 'px';
+  canvas.style.height = canvas.height * s + 'px';
+  canvas.style.left = '50%';
+  canvas.style.top = '50%';
 }
 function size(w, h) { if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } fit(); }
 function drawTerminal() {
@@ -37,7 +43,7 @@ window.braceCommands = (json) => {
     else if (op === 'text') { ctx.fillStyle = a[3]; ctx.font = a[4] + 'px sans-serif'; ctx.textBaseline = 'top'; ctx.fillText(a[2], a[0], a[1]); }
   }
 };
-window.braceShowTerminal = () => { mode = 'term'; drawTerminal(); keys.focus(); };
+window.braceShowTerminal = () => { mode = 'term'; drawTerminal(); };
 window.braceTerminal = (text) => { term.write(text); drawTerminal(); };
 window.braceRaw = () => {};
 
@@ -64,14 +70,18 @@ document.getElementById('kbd').addEventListener('click', () => keys.focus());
 
 // Pointer and touch. Touch also produces mouse events, as SDL does by default.
 const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: Math.round((e.clientX - r.left) * canvas.width / r.width), y: Math.round((e.clientY - r.top) * canvas.height / r.height) }; };
-function pointer(e, mouseType, fingerType) {
+function pointer(e, mouseType) {
   e.preventDefault();
   const p = pos(e), button = e.button === 2 ? 3 : e.button === 1 ? 2 : 1;
-  if (e.pointerType === 'touch') send(fingerType, { code: e.pointerId, ...p });
+  // Treat a finger tap as one SDL mouse action. Sending both finger and mouse
+  // events made apps that handled both APIs process a single tap twice.
   send(mouseType, { code: button, ...p });
 }
-canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointer(e, 5, 8); });
-canvas.addEventListener('pointerup', (e) => pointer(e, 6, 9));
-canvas.addEventListener('pointermove', (e) => pointer(e, 7, 10));
+canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointer(e, 5); });
+canvas.addEventListener('pointerup', (e) => pointer(e, 6));
+canvas.addEventListener('pointermove', (e) => {
+  const p = pos(e);
+  send(7, { code: 0, ...p });
+});
 addEventListener('resize', fit);
 post({ k: 'ready' });

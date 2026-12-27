@@ -220,13 +220,13 @@ final class SQLShell {
     """
 
     /// Feeds one typed line to the shell. `done` runs on the main thread once the output is in the console.
-    func submit(_ rawLine: String, projectURL: URL, console: ConsoleModel, onExit: @escaping () -> Void, done: @escaping () -> Void) {
+    func submit(_ rawLine: String, projectURL: URL, databaseURL: URL? = nil, console: ConsoleModel, onExit: @escaping () -> Void, done: @escaping () -> Void) {
         // The iPad keyboard turns ' and " into curly quotes; SQL needs the straight ones.
         let line = rawLine
             .replacingOccurrences(of: "\u{2018}", with: "'").replacingOccurrences(of: "\u{2019}", with: "'")
             .replacingOccurrences(of: "\u{201C}", with: "\"").replacingOccurrences(of: "\u{201D}", with: "\"")
         queue.async { [self] in
-            ensureSession(projectURL)
+            ensureSession(projectURL, databaseURL: databaseURL)
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             var exitRequested = false
             if buffer.isEmpty && trimmed.hasPrefix(".") {
@@ -252,20 +252,20 @@ final class SQLShell {
     }
 
     /// Types a script into the shell one line at a time, as if it was entered by hand; the shell stays open after.
-    func replay(_ script: String, projectURL: URL, console: ConsoleModel, done: @escaping () -> Void) {
+    func replay(_ script: String, projectURL: URL, databaseURL: URL? = nil, console: ConsoleModel, done: @escaping () -> Void) {
         let lines = script.components(separatedBy: .newlines)
         for line in lines {
             let t = line.trimmingCharacters(in: .whitespaces)
             if t.isEmpty || t.hasPrefix("--") { continue }
-            submit(line, projectURL: projectURL, console: console, onExit: {}, done: done)
+            submit(line, projectURL: projectURL, databaseURL: databaseURL, console: console, onExit: {}, done: done)
         }
         queue.async { DispatchQueue.main.async { done() } }
     }
 
     /// Runs a whole script (the "Run" button on a .sql file), statement by statement.
-    func runScript(_ script: String, projectURL: URL, console: ConsoleModel, done: @escaping () -> Void) {
+    func runScript(_ script: String, projectURL: URL, databaseURL: URL? = nil, console: ConsoleModel, done: @escaping () -> Void) {
         queue.async { [self] in
-            ensureSession(projectURL)
+            ensureSession(projectURL, databaseURL: databaseURL)
             if let session {
                 let started = Date()
                 let lines = session.run(script)
@@ -280,13 +280,11 @@ final class SQLShell {
         }
     }
 
-    private func ensureSession(_ projectURL: URL) {
-        let wanted = session?.url
-        // A different project folder means a different database; a `.open`ed file in the same folder stays.
-        if session == nil || wanted?.deletingLastPathComponent().path != projectURL.path {
-            buffer = ""
-            session = SQLSession(url: SQLiteService.databaseURL(in: projectURL))
-        }
+    private func ensureSession(_ projectURL: URL, databaseURL: URL? = nil) {
+        let wantedURL = databaseURL ?? SQLiteService.databaseURL(in: projectURL)
+        if session?.url.standardizedFileURL == wantedURL.standardizedFileURL { return }
+        buffer = ""
+        session = SQLSession(url: wantedURL)
     }
 
     private func updatePrompt() {

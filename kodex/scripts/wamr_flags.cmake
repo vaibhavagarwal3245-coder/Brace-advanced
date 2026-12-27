@@ -13,7 +13,9 @@ set(WAMR_BUILD_REF_TYPES 1)
 set(WAMR_BUILD_SIMD 0)
 set(WAMR_BUILD_THREAD_MGR 1)
 set(WAMR_BUILD_LIB_PTHREAD 0)
-set(WAMR_BUILD_SHARED_MEMORY 0)
+# Phase 7: real threads (wasm32-wasip1-threads). Each thread is a host pthread with its own instance.
+set(WAMR_BUILD_SHARED_MEMORY 1)
+set(WAMR_BUILD_LIB_WASI_THREADS 1)
 set(WAMR_BUILD_MULTI_MODULE 0)
 set(WAMR_BUILD_MINI_LOADER 0)
 

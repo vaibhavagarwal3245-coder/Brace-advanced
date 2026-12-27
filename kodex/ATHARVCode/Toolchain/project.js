@@ -235,8 +235,29 @@ function remember(key, value) {
 
 /// `run(args, files)` invokes the compiler and resolves to { ok, output(path), diagnostics }.
 /// Returns { ok, stage, diagnostics, wasm, compiled, reused, notes }.
-export async function buildProject(request, run, rewrite = (files) => files, loadLibraries) {
+// Programs that can start threads are built for wasm32-wasip1-threads; everything else is unchanged.
+const THREAD_HEADER = /^[ \t]*#[ \t]*include[ \t]*<(thread|future|pthread\.h|semaphore|semaphore\.h|latch|barrier|stop_token|execution)>/m;
+
+export const usesThreads = (files) => Object.entries(files)
+  .some(([p, text]) => (SOURCE.test(p) || HEADER.test(p)) && THREAD_HEADER.test(text.replace(COMMENT_OR_STRING, (_, s) => s ?? ' ')));
+
+export async function buildProject(request, run, rewrite = (files) => files, loadLibraries, loadThreads) {
   const plan = planProject(request.project);
+  if (!plan.error && usesThreads(request.project.files)) {
+    const fail = (diagnostics) => ({ ok: false, stage: 'project', notes: plan.notes, compiled: [], reused: 0, profile: 'threads', diagnostics });
+    if (plan.cpp && exceptionUse(request.project.files, plan.sources)) {
+      return fail('C++ exceptions and threads cannot be used in the same program yet. Remove try/catch/throw, or the thread headers.');
+    }
+    let sysroot;
+    try {
+      sysroot = await loadThreads?.();
+    } catch (error) {
+      return fail('The thread libraries in this build are unusable: ' + error.message);
+    }
+    if (!sysroot) return fail('This program uses threads, but the thread libraries are not in this build.');
+    const result = await buildProfile(request, plan, run, rewrite, undefined, sysroot);
+    return { ...result, profile: 'threads', reason: 'a thread header is included' };
+  }
   if (plan.error || !plan.cpp) return buildProfile(request, plan, run, rewrite);
   const reason = exceptionUse(request.project.files, plan.sources);
   if (!reason) {
@@ -260,7 +281,7 @@ export async function buildProject(request, run, rewrite = (files) => files, loa
   return { ...result, profile: 'exceptions', reason: reason ?? 'the standard profile reported that exceptions are disabled' };
 }
 
-async function buildProfile(request, plan, run, rewrite, libraries) {
+async function buildProfile(request, plan, run, rewrite, libraries, sysroot) {
   const { project, output } = request;
   const notes = [...plan.notes];
   const done = (ok, stage, diagnostics, more = {}) => ({ ok, stage, diagnostics, notes, compiled: [], reused: 0, ...more });
@@ -279,7 +300,20 @@ async function buildProfile(request, plan, run, rewrite, libraries) {
   const archives = libraries
     ? Object.fromEntries(EH_LIBRARIES.map((n) => ['work/__eh/' + n, libraries[n]])) : {};
 
-  const flags = !libraries ? project.flags : {
+  const threadArgs = ['--sysroot=work/__mt', '-pthread'];
+  const threadLibs = (cpp) => ['-nodefaultlibs', ...(cpp ? ['-lc++', '-lc++abi'] : []), '-lpthread', '-lm', '-lc', 'work/__mt/builtins.a'];
+  const threaded = sysroot && {
+    ...project.flags,
+    target: '--target=wasm32-wasip1-threads',
+    c: { ...project.flags.c, extra: [...project.flags.c.extra, ...threadArgs], libs: threadLibs(false) },
+    cpp: { ...project.flags.cpp, extra: [...project.flags.cpp.extra, ...threadArgs, '-nostdinc++', '-isystem', 'work/__mt/include/wasm32-wasip1-threads/c++/v1'], libs: threadLibs(true) },
+    // Shared memory is reserved up front by the runtime, so the ceiling is far below the single-thread one.
+    link: [...project.flags.link.filter((a) => !/max-memory|stack-size/.test(a)), ...threadArgs,
+      '-Wl,-z,stack-size=2097152', '-Wl,--max-memory=134217728',
+      '-Wl,--import-memory,--export-memory,--shared-memory'],
+  };
+
+  const flags = threaded ? threaded : !libraries ? project.flags : {
     ...project.flags,
     cpp: {
       ...project.flags.cpp,
@@ -300,6 +334,8 @@ async function buildProfile(request, plan, run, rewrite, libraries) {
     const choices = plan.others.length > 1 ? 'Multiple entry points were found' : 'An entry point was found';
     return done(false, 'project', `${project.entry} has no main(). ${choices}: ${plan.others.join(', ')}. Open the one to start and press Run.`);
   }
+  // Added at the compiler call, so the sysroot stays out of the object cache's text comparison.
+  if (sysroot) { const inner = run; run = (args, input) => inner(args, { ...input, ...sysroot }); }
   const units = [...plan.sources, shim, ...packages.sources, ...(libraries ? ['__brace_eh_main.cpp'] : [])];
   const compiled = [...plan.sources];
   const main = flags[language];

@@ -274,6 +274,9 @@ static bool ensure_runtime(char *error, size_t capacity) {
         init.mem_alloc_type = Alloc_With_System_Allocator;
         init.running_mode = 1;   /* Mode_Interp: be explicit instead of relying on 0 = default */
         bool ok = wasm_runtime_full_init(&init);
+#ifndef ATHARV_EH_ENGINE
+        if (ok) wasm_runtime_set_max_thread_num(16);   /* default is 4 per program */
+#endif
         if (ok && !ksql_register()) { ok = false; printf("could not register the SQL host functions\n"); }
 
         if (ok && !brace_host_register()) { ok = false; printf("could not register the display host functions\n"); }

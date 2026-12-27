@@ -7,6 +7,7 @@ on:
       - main
       - brace-phase5
       - brace-phase6-editor-file-browser
+      - brace-phase7-runtime-threading
 
 permissions:
   contents: read
@@ -139,8 +140,9 @@ jobs:
           cd kodex
           bash scripts/fetch_clang_toolchain.sh
           bash scripts/build_eh_runtime.sh
+          node scripts/build_mt_runtime.mjs
           bash tests/phase3/build_host.sh "$RUNNER_TEMP/host-build"
-          for n in 2 3 4 5; do
+          for n in 2 3 4 5 7; do
             node "tests/phase$n/run_phase$n.mjs" "$RUNNER_TEMP/host-build/host"
           done
 
@@ -273,6 +275,12 @@ jobs:
             test -s "kodex/ATHARVCode/Toolchain/eh/$lib.wasmlib"
           done
 
+      - name: Build thread libraries
+        run: |
+          set -euo pipefail
+          node kodex/scripts/build_mt_runtime.mjs
+          test -s kodex/ATHARVCode/Toolchain/mt/sysroot.bin
+
       - name: Diagnose WAMR dependency
         run: |
           echo "Searching for wasm_export.h..."
@@ -346,6 +354,8 @@ jobs:
           rm -rf ipa-check && mkdir ipa-check
           unzip -q Brace-unsigned.ipa -d ipa-check
           node ../kodex/scripts/check_eh_libs.mjs ipa-check/Payload/*.app/Toolchain
+
+          test -s ipa-check/Payload/*.app/Toolchain/mt/sysroot.bin
 
           echo "IPA created successfully."
 

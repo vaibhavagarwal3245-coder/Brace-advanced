@@ -153,6 +153,31 @@ async function loadEhLibraries() {
   return ehLibraries;
 }
 
+let mtSysroot = null;
+
+/// The threaded sysroot (scripts/build_mt_runtime.mjs) as { 'work/__mt/<path>': bytes }.
+async function loadMtSysroot() {
+  if (mtSysroot) return mtSysroot;
+  const url = new URL('./mt/sysroot.bin', import.meta.url);
+  let data;
+  if (url.protocol === 'file:') {
+    const { readFile } = await import('node:fs/promises');
+    data = new Uint8Array(await readFile(url));
+  } else {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('mt/sysroot.bin: HTTP ' + response.status);
+    data = new Uint8Array(await response.arrayBuffer());
+  }
+  const size = new DataView(data.buffer, data.byteOffset).getUint32(0, true);
+  let at = 4 + size;
+  const files = {};
+  for (const [path, length] of JSON.parse(new TextDecoder().decode(data.subarray(4, at)))) {
+    if (at + length > data.length) throw new Error('mt/sysroot.bin is truncated');
+    files['work/__mt/' + path] = data.subarray(at, at += length);
+  }
+  return (mtSysroot = files);
+}
+
 // Project builds run the compiler several times (see project.js).
 async function compileProject(request) {
   const run = async (args, files) => {
@@ -172,7 +197,7 @@ async function compileProject(request) {
     }
   };
   // normalizeIncludes rewrites source text; every value here is text.
-  const result = await buildProject(request, run, normalizeIncludes, loadEhLibraries);
+  const result = await buildProject(request, run, normalizeIncludes, loadEhLibraries, loadMtSysroot);
   if (result.ok) post({ type: 'log', line: 'stage: output is ' + result.wasm.length + ' bytes' });
   return { ...result, wasm: result.ok ? toBase64(result.wasm) : '' };
 }

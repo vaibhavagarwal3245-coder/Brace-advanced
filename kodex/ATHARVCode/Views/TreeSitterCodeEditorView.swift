@@ -3,9 +3,19 @@ import UIKit
 import Runestone
 import TreeSitterCRunestone
 import TreeSitterCPPRunestone
+import TreeSitterPythonRunestone
+import TreeSitterJavaRunestone
+import TreeSitterSwiftRunestone
+import TreeSitterLuaRunestone
+import TreeSitterSQLRunestone
+import TreeSitterJavaScriptRunestone
+import TreeSitterTypeScriptRunestone
+import TreeSitterHTMLRunestone
+import TreeSitterCSSRunestone
+import TreeSitterJSONRunestone
 
-/// A Tree-sitter-backed editor for C and C++. The grammars and highlight queries
-/// are compiled into the app by Swift Package Manager, so parsing works offline.
+/// Multi-language Tree-sitter editor. Each supported extension selects its own
+/// bundled grammar and upstream highlight query; parsing works offline.
 struct TreeSitterCodeEditorView: UIViewRepresentable {
     @Binding var text: String
     let fileExtension: String
@@ -46,9 +56,42 @@ struct TreeSitterCodeEditorView: UIViewRepresentable {
     private func makeState(for source: String, extension ext: String) -> TextViewState {
         let language: TreeSitterLanguage
         switch ext.lowercased() {
+        // C family
         case "c", "h":
             language = .c
+        case "cc", "cpp", "cxx", "hpp", "hh", "hxx":
+            language = .cpp
+
+        // Main Brace languages
+        case "py", "pyw":
+            language = .python
+        case "java":
+            language = .java
+        case "swift":
+            language = .swift
+        case "lua":
+            language = .lua
+        case "sql":
+            language = .sql
+
+        // Web languages
+        case "js", "mjs", "cjs":
+            language = .javaScript
+        case "jsx":
+            language = .jsx
+        case "ts", "mts", "cts":
+            language = .typeScript
+        case "tsx":
+            language = .tsx
+        case "html", "htm":
+            language = .html
+        case "css":
+            language = .css
+        case "json", "ipynb":
+            language = .json
+
         default:
+            // The caller only routes known grammar extensions here.
             language = .cpp
         }
         return TextViewState(text: source, theme: BraceParserTheme.shared, language: language)

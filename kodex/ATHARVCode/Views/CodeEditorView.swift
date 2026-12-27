@@ -83,7 +83,7 @@ struct CodeEditorView: UIViewRepresentable {
             let fullRange = NSRange(location: 0, length: (source as NSString).length)
             let selection = textView.selectedRange
             let contentOffset = textView.contentOffset
-            let baseFont = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+            let baseFont = UIFont.monospacedSystemFont(ofSize: 17, weight: .regular)
 
             storage.beginEditing()
             if fullRange.length > 0 {

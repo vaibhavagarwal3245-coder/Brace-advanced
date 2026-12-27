@@ -24,7 +24,7 @@ function drawTerminal() {
   }));
   if (term.cursor) { ctx.fillStyle = '#ddd'; ctx.fillRect(term.x * 10, term.y * 20 + 17, 10, 2); }
 }
-window.braceReset = () => { mode = 'gfx'; term.reset(); ctx.clearRect(0, 0, canvas.width, canvas.height); };
+window.braceReset = () => { mode = 'gfx'; keys.blur(); keys.value = ''; term.reset(); ctx.clearRect(0, 0, canvas.width, canvas.height); };
 window.braceOpen = (w, h, title) => { mode = 'gfx'; size(w, h); document.title = title; };
 window.braceFrame = (data, w, h) => {
   const bin = atob(data), px = new Uint8ClampedArray(bin.length);

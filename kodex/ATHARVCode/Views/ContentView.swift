@@ -43,7 +43,12 @@ struct ContentView: View {
     /// .sql / database files open as a pure SQL terminal: no editor, just the prompt.
     private var isSQLFile: Bool {
         guard let ext = store.selectedFile?.pathExtension.lowercased() else { return false }
-        return ["db", "sqlite", "sqlite3"].contains(ext)
+        return ["sql", "db", "sqlite", "sqlite3"].contains(ext)
+    }
+
+    private var selectedSQLDatabaseURL: URL? {
+        guard let url = store.selectedFile else { return nil }
+        return ["db", "sqlite", "sqlite3"].contains(url.pathExtension.lowercased()) ? url : nil
     }
 
     private func enterSQLScreenIfNeeded() {
@@ -51,7 +56,8 @@ struct ContentView: View {
             terminalVisible = true
             if !sqlMode {
                 sqlMode = true
-                console.append("SQL terminal • \(SQLiteService.databaseName) • type .help for commands\n", kind: .system)
+                let databaseName = selectedSQLDatabaseURL?.lastPathComponent ?? SQLiteService.databaseName
+                console.append("SQL terminal • \(databaseName) • type .help for commands\n", kind: .system)
             }
             sqlPrompt = SQLiteService.shell.prompt
             focusInput()
@@ -336,14 +342,13 @@ struct ContentView: View {
         showPreview = false
         terminalVisible = true
         let ext = url.pathExtension.lowercased()
-        if ext != "sql" && ext != "db" { sqlMode = false }   // program input must reach the program
+        if !["sql", "db", "sqlite", "sqlite3"].contains(ext) { sqlMode = false }
         switch ext {
-        case "sql", "db":
-            // Statement by statement in the live shell; the sql> prompt stays open afterwards.
+        case "sql", "db", "sqlite", "sqlite3":
+            // SQL files and database files open the persistent interactive shell; Run does not replay a script.
             sqlMode = true
-            console.append("$ Run \(url.lastPathComponent) • one statement at a time\n", kind: .system)
-            SQLiteService.shell.replay(store.content(for: url), projectURL: store.projectURL, console: console,
-                                       done: { sqlPrompt = SQLiteService.shell.prompt })
+            let databaseName = selectedSQLDatabaseURL?.lastPathComponent ?? SQLiteService.databaseName
+            console.append("SQL terminal • \(databaseName) • type .help for commands\n", kind: .system)
             focusInput()
         case "html", "htm":
             showPreview = true
@@ -455,7 +460,7 @@ struct ContentView: View {
         let line = inputLine
         inputLine = ""
         if sqlMode {
-            SQLiteService.shell.submit(line, projectURL: store.projectURL, console: console,
+            SQLiteService.shell.submit(line, projectURL: store.projectURL, databaseURL: selectedSQLDatabaseURL, console: console,
                                        onExit: { sqlMode = false },
                                        done: { sqlPrompt = SQLiteService.shell.prompt })
         } else {

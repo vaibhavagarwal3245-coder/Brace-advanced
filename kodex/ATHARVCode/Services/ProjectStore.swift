@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 final class ProjectStore: ObservableObject {
     @Published var projectURL: URL
+    @Published private(set) var currentDirectoryURL: URL
+    var isAtProjectRoot: Bool { currentDirectoryURL.standardizedFileURL == projectURL.standardizedFileURL }
     @Published var files: [ProjectFile] = []
     @Published var openFiles: [URL] = []
     @Published var selectedFile: URL?
@@ -18,6 +20,7 @@ final class ProjectStore: ObservableObject {
         let projectsDirectory = documents.appendingPathComponent("ATHARVProjects", isDirectory: true)
         let starterDirectory = projectsDirectory.appendingPathComponent("MyFirstProject", isDirectory: true)
         projectURL = starterDirectory
+        currentDirectoryURL = starterDirectory
 
         do {
             try fileManager.createDirectory(at: starterDirectory, withIntermediateDirectories: true)
@@ -153,7 +156,7 @@ final class ProjectStore: ObservableObject {
     func refreshFiles() {
         let resourceKeys: [URLResourceKey] = [.isDirectoryKey]
         let urls = (try? fileManager.contentsOfDirectory(
-            at: projectURL,
+            at: currentDirectoryURL,
             includingPropertiesForKeys: resourceKeys,
             options: [.skipsHiddenFiles]
         )) ?? []
@@ -165,6 +168,35 @@ final class ProjectStore: ObservableObject {
             if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
             return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
+    }
+
+    func navigateIntoFolder(_ url: URL) {
+        let candidate = url.standardizedFileURL
+        guard ProjectFile(url: candidate).isDirectory,
+              candidate.path.hasPrefix(projectURL.standardizedFileURL.path + "/") else {
+            status = "That folder is outside this project"
+            return
+        }
+        currentDirectoryURL = candidate
+        refreshFiles()
+        status = "Opened folder \(candidate.lastPathComponent)"
+    }
+
+    func navigateToProjectRoot() {
+        currentDirectoryURL = projectURL
+        refreshFiles()
+    }
+
+    func navigateUp() {
+        guard !isAtProjectRoot else { return }
+        let parent = currentDirectoryURL.deletingLastPathComponent().standardizedFileURL
+        guard parent.path == projectURL.standardizedFileURL.path ||
+              parent.path.hasPrefix(projectURL.standardizedFileURL.path + "/") else {
+            navigateToProjectRoot()
+            return
+        }
+        currentDirectoryURL = parent
+        refreshFiles()
     }
 
     func open(_ url: URL) {
@@ -236,7 +268,7 @@ final class ProjectStore: ObservableObject {
             status = "Enter a valid file name"
             return
         }
-        let url = projectURL.appendingPathComponent(cleanName)
+        let url = currentDirectoryURL.appendingPathComponent(cleanName)
         guard !fileManager.fileExists(atPath: url.path) else {
             status = "That file already exists"
             return
@@ -275,7 +307,7 @@ final class ProjectStore: ObservableObject {
             return
         }
 
-        let url = projectURL.appendingPathComponent(fileName)
+        let url = currentDirectoryURL.appendingPathComponent(fileName)
         if fileManager.fileExists(atPath: url.path) {
             open(url)
             status = "Opened \(fileName)"
@@ -299,7 +331,7 @@ final class ProjectStore: ObservableObject {
         }
         do {
             try fileManager.createDirectory(
-                at: projectURL.appendingPathComponent(cleanName, isDirectory: true),
+                at: currentDirectoryURL.appendingPathComponent(cleanName, isDirectory: true),
                 withIntermediateDirectories: false
             )
             refreshFiles()

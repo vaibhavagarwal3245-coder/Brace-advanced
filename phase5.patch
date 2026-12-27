@@ -1,0 +1,123 @@
+From 19c3077244742b88bcc07f95523ad29928ae9213 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:10:05 +0000
+Subject: [PATCH] Fix exception engine exporting g_shared_memory_lock; check
+ its exports exactly
+
+---
+ kodex/scripts/build_wamr.sh       |  8 +++-----
+ kodex/scripts/check_eh_exports.sh | 18 ++++++++++++++++++
+ kodex/scripts/wamr_eh_flags.cmake |  5 +++++
+ kodex/tests/phase3/build_host.sh  |  7 +++++--
+ kodex/tests/phase5/REPORT.md      |  5 +++++
+ 5 files changed, 36 insertions(+), 7 deletions(-)
+ create mode 100755 kodex/scripts/check_eh_exports.sh
+
+diff --git a/kodex/scripts/build_wamr.sh b/kodex/scripts/build_wamr.sh
+index 7dcdf87..0a87ab9 100755
+--- a/kodex/scripts/build_wamr.sh
++++ b/kodex/scripts/build_wamr.sh
+@@ -7,7 +7,7 @@ source scripts/deps.env
+ OUT="Vendor/wamr"
+ # The stamp covers the build configuration too, so changing scripts/wamr_flags.cmake forces a rebuild.
+ STAMP="${WAMR_TAG}-$(cat scripts/wamr_flags.cmake scripts/wamr_eh_flags.cmake patches/wamr-eh-rethrow.patch \
+-  ATHARVCode/Runtime/{WasmRunner.c,WasmRunner.h,BraceHost.c,BraceHost.h} | shasum -a 256 | cut -c1-12)"
++  ATHARVCode/Runtime/{WasmRunner.c,WasmRunner.h,BraceHost.c,BraceHost.h} scripts/build_wamr.sh scripts/check_eh_exports.sh | shasum -a 256 | cut -c1-12)"
+ if [ -f "$OUT/iphoneos/libvmlib.a" ] && [ -f "$OUT/iphonesimulator/libvmlib.a" ] &&\
+    [ -f "$OUT/iphoneos/libatharv_eh.a" ] && [ -f "$OUT/iphonesimulator/libatharv_eh.a" ] && [ "$(cat "$OUT/.version" 2>/dev/null)" = "$STAMP" ]; then
+   echo "WAMR ${STAMP} already built."; exit 0
+@@ -70,15 +70,13 @@ build_eh () {
+     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+   cmake --build "$B" --target vmlib -j "$(sysctl -n hw.ncpu)"
+   for f in WasmRunner BraceHost; do
+-    xcrun --sdk "$SDK" clang -arch arm64 "$MIN" -O2 -DATHARV_EH_ENGINE -I"$SRC/core/iwasm/include" \
++    xcrun --sdk "$SDK" clang -arch arm64 "$MIN" -O2 -fno-common -DATHARV_EH_ENGINE -I"$SRC/core/iwasm/include" \
+       -IATHARVCode/Runtime -c "ATHARVCode/Runtime/$f.c" -o "$B/$f.o"
+   done
+   printf '_atharv_eh_wasm_run\n_atharv_eh_wasm_request_stop\n' > "$B/exports.txt"
+   xcrun --sdk "$SDK" ld -r -arch arm64 -platform_version "$PLAT" 16.0 "$(xcrun --sdk "$SDK" --show-sdk-version)" \
+     "$B/WasmRunner.o" "$B/BraceHost.o" -force_load "$B/libvmlib.a" -exported_symbols_list "$B/exports.txt" -o "$B/engine.o"
+-  local LEAKED
+-  LEAKED=$(nm -gU "$B/engine.o" | awk '{print $NF}' | grep -v '^_atharv_eh_wasm_' || true)
+-  [ -z "$LEAKED" ] || { echo "error: exception engine exports extra symbols:"; echo "$LEAKED" | head; exit 1; }
++  bash scripts/check_eh_exports.sh "$B/engine.o"
+   xcrun --sdk "$SDK" libtool -static -o "$OUT/$SDK/libatharv_eh.a" "$B/engine.o"
+ }
+ 
+diff --git a/kodex/scripts/check_eh_exports.sh b/kodex/scripts/check_eh_exports.sh
+new file mode 100755
+index 0000000..229e45e
+--- /dev/null
++++ b/kodex/scripts/check_eh_exports.sh
+@@ -0,0 +1,18 @@
++#!/bin/bash
++# The exception engine must define exactly these two public symbols: any other one can collide with, or be
++# silently merged into, the fast interpreter. Works on Mach-O (iOS) and ELF (Linux tests).
++# usage: check_eh_exports.sh <engine.o>
++set -euo pipefail
++OBJECT="$1"
++WANT="atharv_eh_wasm_request_stop atharv_eh_wasm_run"
++# -g external symbols only; drop undefined ones; strip Mach-O's leading underscore.
++GOT=$(nm -g "$OBJECT" | awk 'NF >= 3 && $(NF-1) != "U" {print $NF}' | sed 's/^_//' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
++if [ "$GOT" != "$WANT" ]; then
++  echo "error: exception engine public symbols are wrong"
++  echo "  expected: $WANT"
++  echo "  found:    $GOT"
++  nm -g "$OBJECT" | awk 'NF >= 3 && $(NF-1) != "U"'
++  if [ "$(uname)" = Darwin ]; then nm -m "$OBJECT" | grep -v undefined | grep ' external '; xcrun clang --version; fi
++  exit 1
++fi
++echo "exception engine exports OK: $GOT"
+diff --git a/kodex/scripts/wamr_eh_flags.cmake b/kodex/scripts/wamr_eh_flags.cmake
+index 9302fa6..6ddea80 100644
+--- a/kodex/scripts/wamr_eh_flags.cmake
++++ b/kodex/scripts/wamr_eh_flags.cmake
+@@ -3,3 +3,8 @@
+ include("${CMAKE_CURRENT_LIST_DIR}/wamr_flags.cmake")
+ set(WAMR_BUILD_FAST_INTERP 0)
+ set(WAMR_BUILD_EXCE_HANDLING 1)
++# WAMR's wasm_shared_memory.c declares `korp_mutex g_shared_memory_lock;` with no initializer, and is compiled
++# even with shared memory off. If the compiler emits that as a "common" symbol, the linker keeps it public
++# whatever the export list says, and the final app link would merge it with the fast engine's copy. With
++# -fno-common it is an ordinary definition that stays private to this engine.
++set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fno-common")
+diff --git a/kodex/tests/phase3/build_host.sh b/kodex/tests/phase3/build_host.sh
+index a3c2a8f..f60eef0 100755
+--- a/kodex/tests/phase3/build_host.sh
++++ b/kodex/tests/phase3/build_host.sh
+@@ -24,14 +24,17 @@ git -C "$W/wamr" apply --reverse --check "$ROOT/patches/wamr-eh-rethrow.patch" 2
+   || git -C "$W/wamr" apply "$ROOT/patches/wamr-eh-rethrow.patch"
+ mkdir -p "$W/eh"
+ sed 's#scripts/wamr_flags.cmake#scripts/wamr_eh_flags.cmake#' "$W/CMakeLists.txt" > "$W/eh/CMakeLists.txt"
+-cmake -S "$W/eh" -B "$W/eh/build" -DCMAKE_BUILD_TYPE=Release >/dev/null
++# Regression guard: build this engine as a compiler that defaults to "common" symbols would (Apple's did for the
++# iOS build). The -fno-common in wamr_eh_flags.cmake has to override it, or the export check below fails.
++CFLAGS="${CFLAGS:-} -fcommon" cmake -S "$W/eh" -B "$W/eh/build" -DCMAKE_BUILD_TYPE=Release >/dev/null
+ cmake --build "$W/eh/build" -j4 >/dev/null
+ for f in WasmRunner BraceHost; do
+-  gcc -O2 -DATHARV_EH_ENGINE -I"$W/wamr/core/iwasm/include" -I"$ROOT/ATHARVCode/Runtime" \
++  gcc -O2 -fcommon -fno-common -DATHARV_EH_ENGINE -I"$W/wamr/core/iwasm/include" -I"$ROOT/ATHARVCode/Runtime" \
+     -c "$ROOT/ATHARVCode/Runtime/$f.c" -o "$W/eh/$f.o"
+ done
+ ld -r "$W/eh/WasmRunner.o" "$W/eh/BraceHost.o" --whole-archive "$W/eh/build/libvmlib.a" -o "$W/eh/engine.o"
+ objcopy -G atharv_eh_wasm_run -G atharv_eh_wasm_request_stop "$W/eh/engine.o"
++bash "$ROOT/scripts/check_eh_exports.sh" "$W/eh/engine.o"
+ 
+ gcc -O2 -DATHARV_HAS_EH_ENGINE -I"$W/wamr/core/iwasm/include" -I"$ROOT/ATHARVCode/Runtime" -o "$W/host" \
+   "$ROOT/tests/phase3/host.c" "$ROOT"/ATHARVCode/Runtime/{WasmRunner,BraceHost,BraceDisplay}.c \
+diff --git a/kodex/tests/phase5/REPORT.md b/kodex/tests/phase5/REPORT.md
+index b735ad5..fb7fad7 100644
+--- a/kodex/tests/phase5/REPORT.md
++++ b/kodex/tests/phase5/REPORT.md
+@@ -39,3 +39,8 @@ and `throw;` lose the exception. patches/wamr-eh-rethrow.patch is the one-line f
+ 
+ ## Not verified
+ The iOS engine build (Apple ld -r in scripts/build_wamr.sh), Swift changes, the IPA, and anything on an iPad.
++
++## Fix: iOS engine build exported g_shared_memory_lock
++The lock in WAMR's wasm_shared_memory.c is an uninitialized global. As a "common" symbol it ignores the export
++list. The exception engine is now built with -fno-common, and scripts/check_eh_exports.sh requires exactly the
++two atharv_eh_* symbols, on iOS and in the Linux test build (which forces -fcommon to reproduce the problem).
+-- 
+2.43.0
+

@@ -111,16 +111,16 @@ final class SQLSession {
         return true
     }
 
-    /// Full-border, grid-style SQL result table using box-drawing characters.
-    /// Every cell is enclosed on all four sides, like a desktop database client.
+    /// MySQL Command Line Client-style ASCII result table.
+    /// Uses only +, -, and | borders; rows are not separated by extra rules.
     static func table(names: [String], rows: [[String]]) -> [SQLLine] {
         guard !names.isEmpty else { return [] }
 
         func clip(_ value: String) -> String {
-            let flat = value.replacingOccurrences(of: "\n", with: "↵")
-                .replacingOccurrences(of: "\r", with: "↵")
+            let flat = value.replacingOccurrences(of: "\\n", with: " ")
+                .replacingOccurrences(of: "\\r", with: " ")
             return flat.count > maxColumnWidth
-                ? String(flat.prefix(maxColumnWidth - 1)) + "…"
+                ? String(flat.prefix(maxColumnWidth - 3)) + "..."
                 : flat
         }
 
@@ -138,27 +138,24 @@ final class SQLSession {
         func pad(_ value: String, to width: Int) -> String {
             value + String(repeating: " ", count: max(0, width - value.count))
         }
-        func border(_ left: String, _ middle: String, _ right: String) -> String {
-            left + widths.map { String(repeating: "─", count: $0 + 2) }
-                .joined(separator: middle) + right + "\n"
+        func border() -> String {
+            "+" + widths.map { String(repeating: "-", count: $0 + 2) }
+                .joined(separator: "+") + "+\\n"
         }
         func rowLine(_ cells: [String]) -> String {
-            "│" + cells.enumerated().map { index, value in
+            "|" + cells.enumerated().map { index, value in
                 " " + pad(value, to: widths[index]) + " "
-            }.joined(separator: "│") + "│\n"
+            }.joined(separator: "|") + "|\\n"
         }
 
         var lines: [SQLLine] = []
-        lines.append(SQLLine(text: border("┌", "┬", "┐"), kind: .system))
+        lines.append(SQLLine(text: border(), kind: .system))
         lines.append(SQLLine(text: rowLine(headers), kind: .compiler))
-        lines.append(SQLLine(text: border("├", "┼", "┤"), kind: .system))
-        for (index, row) in shownRows.enumerated() {
+        lines.append(SQLLine(text: border(), kind: .system))
+        for row in shownRows {
             lines.append(SQLLine(text: rowLine(row), kind: .output))
-            if index < shownRows.count - 1 {
-                lines.append(SQLLine(text: border("├", "┼", "┤"), kind: .system))
-            }
         }
-        lines.append(SQLLine(text: border("└", "┴", "┘"), kind: .system))
+        lines.append(SQLLine(text: border(), kind: .system))
         return lines
     }
 

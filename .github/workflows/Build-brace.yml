@@ -148,7 +148,7 @@ jobs:
   # ==========================================
   build-ios:
     name: Build iOS IPA
-    needs: self-tests
+    needs: [self-tests, runtime-tests]
     runs-on: macos-15
 
     steps:

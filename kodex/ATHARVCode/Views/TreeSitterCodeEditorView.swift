@@ -10,6 +10,7 @@ import TreeSitterLuaRunestone
 import TreeSitterSQLRunestone
 import TreeSitterJavaScriptRunestone
 import TreeSitterTypeScriptRunestone
+import TreeSitterTSXRunestone
 import TreeSitterHTMLRunestone
 import TreeSitterCSSRunestone
 import TreeSitterJSONRunestone

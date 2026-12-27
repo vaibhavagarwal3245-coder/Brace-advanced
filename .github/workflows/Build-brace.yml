@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - brace-phase5
+      - brace-phase6-editor-file-browser
 
 permissions:
   contents: read

@@ -131,14 +131,14 @@ private final class BraceParserTheme: Theme {
     func textColor(for highlightName: String) -> UIColor? {
         let name = highlightName.lowercased()
         if name.hasPrefix("comment") { return UIColor(red: 0.47, green: 0.50, blue: 0.66, alpha: 1) }
-        if name.hasPrefix("string") or name.hasPrefix("character") { return UIColor(red: 0.50, green: 0.97, blue: 0.72, alpha: 1) }
-        if name.hasPrefix("number") or name.hasPrefix("float") { return UIColor(red: 1.00, green: 0.78, blue: 0.40, alpha: 1) }
-        if name.hasPrefix("keyword") or name.hasPrefix("conditional") or name.hasPrefix("repeat") { return UIColor(red: 0.78, green: 0.56, blue: 1.00, alpha: 1) }
-        if name.hasPrefix("type") or name.hasPrefix("constructor") { return UIColor(red: 0.46, green: 0.86, blue: 1.00, alpha: 1) }
-        if name.hasPrefix("function") or name.hasPrefix("method") { return UIColor(red: 0.67, green: 0.80, blue: 1.00, alpha: 1) }
-        if name.hasPrefix("operator") or name.hasPrefix("punctuation") { return UIColor(red: 0.82, green: 0.79, blue: 0.94, alpha: 1) }
-        if name.hasPrefix("constant") or name.hasPrefix("boolean") { return UIColor(red: 1.00, green: 0.62, blue: 0.45, alpha: 1) }
-        if name.hasPrefix("property") or name.hasPrefix("field") { return UIColor(red: 0.90, green: 0.72, blue: 0.95, alpha: 1) }
+        if name.hasPrefix("string") || name.hasPrefix("character") { return UIColor(red: 0.50, green: 0.97, blue: 0.72, alpha: 1) }
+        if name.hasPrefix("number") || name.hasPrefix("float") { return UIColor(red: 1.00, green: 0.78, blue: 0.40, alpha: 1) }
+        if name.hasPrefix("keyword") || name.hasPrefix("conditional") || name.hasPrefix("repeat") { return UIColor(red: 0.78, green: 0.56, blue: 1.00, alpha: 1) }
+        if name.hasPrefix("type") || name.hasPrefix("constructor") { return UIColor(red: 0.46, green: 0.86, blue: 1.00, alpha: 1) }
+        if name.hasPrefix("function") || name.hasPrefix("method") { return UIColor(red: 0.67, green: 0.80, blue: 1.00, alpha: 1) }
+        if name.hasPrefix("operator") || name.hasPrefix("punctuation") { return UIColor(red: 0.82, green: 0.79, blue: 0.94, alpha: 1) }
+        if name.hasPrefix("constant") || name.hasPrefix("boolean") { return UIColor(red: 1.00, green: 0.62, blue: 0.45, alpha: 1) }
+        if name.hasPrefix("property") || name.hasPrefix("field") { return UIColor(red: 0.90, green: 0.72, blue: 0.95, alpha: 1) }
         return nil
     }
 

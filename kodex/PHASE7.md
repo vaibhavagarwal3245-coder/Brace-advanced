@@ -24,3 +24,9 @@ async task takes about 0.1 ms; the threaded test program is about 1 MB.
 ## Tests
 `node tests/phase7/run_phase7.mjs <host>` compiles and runs. `tests/phase7/stop.c` checks Stop on busy and deadlocked
 programs (run manually). Parallel speed-up on multiple cores has not been measured.
+
+The in-app self-test (SelfTest.swift, launch argument `-ATHARVSelfTest`, run by CI on the iOS Simulator and usable on
+iPad) also covers threading: cpp-thread-join, cpp-thread-async (async + deferred, real threads), cpp-thread-many-async
+(100 async tasks over 10 rounds), cpp-thread-mutex (lock_guard/unique_lock/call_once), cpp-thread-atomic,
+cpp-thread-condition-variable, cpp-thread-promise-future, cpp-thread-packaged-task, cpp-thread-pthread (C),
+and cpp-thread-stl-regression (a threaded build still runs the whole STL correctly).

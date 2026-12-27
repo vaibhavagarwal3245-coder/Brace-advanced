@@ -104,14 +104,7 @@ enum PackageStore {
                 try? fm.removeItem(at: final)
                 try fm.moveItem(at: partial, to: final)
             }
-            if package.name == "sdl2" {          // TTF_OpenFont needs a font inside the project
-                for name in ["DejaVuSans.ttf", "DejaVu-LICENSE.txt"] {
-                    let target = projectURL.appendingPathComponent(name)
-                    if !fm.fileExists(atPath: target.path), let source = bundleRoot?.appendingPathComponent("sdl2/" + name) {
-                        try fm.copyItem(at: source, to: target)
-                    }
-                }
-            }
+            if package.name == "sdl2" { try ensureSDLFont(projectURL: projectURL) }
             var deps = try dependencies(projectURL: projectURL)
             deps[package.name] = version.version
             try save(deps, projectURL: projectURL)
@@ -131,6 +124,18 @@ enum PackageStore {
         log("removed \(name)")
     }
 
+    /// TTF_OpenFont needs a font inside the project. Restores it if it is missing or was emptied.
+    static func ensureSDLFont(projectURL: URL) throws {
+        let fm = FileManager.default
+        for name in ["DejaVuSans.ttf", "DejaVu-LICENSE.txt"] {
+            let target = projectURL.appendingPathComponent(name)
+            let size = (try? fm.attributesOfItem(atPath: target.path))?[.size] as? Int
+            guard (size ?? 0) == 0, let source = bundleRoot?.appendingPathComponent("sdl2/" + name) else { continue }
+            if size != nil { try fm.removeItem(at: target) }
+            try fm.copyItem(at: source, to: target)
+        }
+    }
+
     // MARK: - Compile plan
 
     static func plan(projectURL: URL, language: NativeLanguage) throws -> PackagePlan {
@@ -143,6 +148,7 @@ enum PackageStore {
             }
             guard package.languages.contains(language == .c ? "c" : "cpp") else { continue }
             guard isStored(name, wanted) else { throw PackageError("\(name) \(wanted) is not downloaded. Install it in Settings.") }
+            if name == "sdl2" { try ensureSDLFont(projectURL: projectURL) }
             let prefix = "deps/\(name)/"
             for file in version.files {
                 let data = try Data(contentsOf: directory(name, wanted).appendingPathComponent(file.path))

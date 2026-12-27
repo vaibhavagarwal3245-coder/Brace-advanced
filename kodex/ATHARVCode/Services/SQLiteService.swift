@@ -211,6 +211,8 @@ final class SQLShell {
     private var buffer = ""
     /// Prompt for the next line. Read it on the main thread after `done` was called.
     private(set) var prompt = "sql> "
+    /// File name of the database in use. Read it on the main thread after `done` was called.
+    private(set) var databaseName = SQLiteService.databaseName
 
     static let helpText = """
     Type SQL and finish it with ;  — it runs right away and is saved to the database file.
@@ -227,13 +229,13 @@ final class SQLShell {
     """
 
     /// Feeds one typed line to the shell. `done` runs on the main thread once the output is in the console.
-    func submit(_ rawLine: String, projectURL: URL, databaseURL: URL? = nil, console: ConsoleModel, onExit: @escaping () -> Void, done: @escaping () -> Void) {
+    func submit(_ rawLine: String, projectURL: URL, console: ConsoleModel, onExit: @escaping () -> Void, done: @escaping () -> Void) {
         // The iPad keyboard turns ' and " into curly quotes; SQL needs the straight ones.
         let line = rawLine
             .replacingOccurrences(of: "\u{2018}", with: "'").replacingOccurrences(of: "\u{2019}", with: "'")
             .replacingOccurrences(of: "\u{201C}", with: "\"").replacingOccurrences(of: "\u{201D}", with: "\"")
         queue.async { [self] in
-            ensureSession(projectURL, databaseURL: databaseURL)
+            ensureSession(projectURL)
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             var exitRequested = false
             if buffer.isEmpty && trimmed.hasPrefix(".") {
@@ -260,11 +262,12 @@ final class SQLShell {
 
     /// Types a script into the shell one line at a time, as if it was entered by hand; the shell stays open after.
     func replay(_ script: String, projectURL: URL, databaseURL: URL? = nil, console: ConsoleModel, done: @escaping () -> Void) {
+        activateDatabase(projectURL: projectURL, databaseURL: databaseURL, done: {})
         let lines = script.components(separatedBy: .newlines)
         for line in lines {
             let t = line.trimmingCharacters(in: .whitespaces)
             if t.isEmpty || t.hasPrefix("--") { continue }
-            submit(line, projectURL: projectURL, databaseURL: databaseURL, console: console, onExit: {}, done: done)
+            submit(line, projectURL: projectURL, console: console, onExit: {}, done: done)
         }
         queue.async { DispatchQueue.main.async { done() } }
     }
@@ -292,8 +295,10 @@ final class SQLShell {
     private func activateSession(for url: URL) {
         let canonicalURL = url.standardizedFileURL
         let key = canonicalURL.path
+        // A file deleted or renamed since it was opened must not keep receiving commands.
+        if sessions[key] != nil && !FileManager.default.fileExists(atPath: key) { sessions[key] = nil }
         if activeDatabaseKey == key, sessions[key] != nil { return }
-        buffer = ""
+        if activeDatabaseKey != key { buffer = "" }
         activeDatabaseKey = key
         if sessions[key] == nil {
             sessions[key] = SQLSession(url: canonicalURL)
@@ -301,21 +306,26 @@ final class SQLShell {
         updatePrompt()
     }
 
-    /// Called immediately when the user selects a .sqlite/.db file (not only on first query).
+    /// Switches to `databaseURL` (a database file the user selected). With nil, keeps the current database.
     func activateDatabase(projectURL: URL, databaseURL: URL?, done: @escaping () -> Void) {
         queue.async { [self] in
-            let wantedURL = databaseURL ?? SQLiteService.databaseURL(in: projectURL)
-            activateSession(for: wantedURL)
+            ensureSession(projectURL, databaseURL: databaseURL)
             DispatchQueue.main.async { done() }
         }
     }
 
     private func ensureSession(_ projectURL: URL, databaseURL: URL? = nil) {
-        let wantedURL = databaseURL ?? SQLiteService.databaseURL(in: projectURL)
-        activateSession(for: wantedURL)
+        var wanted = databaseURL
+        if wanted == nil, let key = activeDatabaseKey, key.hasPrefix(projectURL.standardizedFileURL.path + "/"),
+           FileManager.default.fileExists(atPath: key) {
+            wanted = URL(fileURLWithPath: key)
+        }
+        activateSession(for: wanted ?? SQLiteService.databaseURL(in: projectURL))
+        updatePrompt()
     }
 
     private func updatePrompt() {
+        databaseName = session?.url.lastPathComponent ?? SQLiteService.databaseName
         if !buffer.isEmpty { prompt = "   ...> " }
         else if session?.inTransaction == true { prompt = "sql*> " }
         else { prompt = "sql> " }
@@ -375,6 +385,42 @@ final class SQLShell {
         return false
     }
 }
+/// Previously entered SQL lines, for the up and down arrows.
+struct InputHistory {
+    private var lines: [String] = []
+    private var position: Int?          // nil = editing a new line
+    private var draft = ""
+
+    var isEmpty: Bool { lines.isEmpty }
+    var canGoForward: Bool { position != nil }
+
+    mutating func add(_ line: String) {
+        position = nil
+        guard !line.trimmingCharacters(in: .whitespaces).isEmpty, lines.last != line else { return }
+        lines.append(line)
+        if lines.count > 200 { lines.removeFirst() }
+    }
+
+    /// The line before the one shown; `current` is remembered so that `forward` can return to it.
+    mutating func back(from current: String) -> String {
+        guard !lines.isEmpty else { return current }
+        if position == nil { draft = current }
+        let index = max(0, (position ?? lines.count) - 1)
+        position = index
+        return lines[index]
+    }
+
+    mutating func forward(from current: String) -> String {
+        guard let index = position else { return current }
+        if index + 1 < lines.count {
+            position = index + 1
+            return lines[index + 1]
+        }
+        position = nil
+        return draft
+    }
+}
+
 enum SQLiteService {
     /// Default database every language in a project shares.
     static let databaseName = "ATHARV.sqlite"

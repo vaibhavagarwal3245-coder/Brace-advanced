@@ -1,5 +1,6 @@
 /* SDL2_ttf subset on stb_truetype (real TrueType rasterisation). Valid as C and C++. */
 #include <SDL2/SDL_ttf.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,8 @@ int TTF_Init(void) { return 0; }
 void TTF_Quit(void) {}
 TTF_Font *TTF_OpenFont(const char *path, int size) {
     FILE *f = fopen(path, "rb");
+    if (!f && errno == ENOENT && (f = fopen("DejaVuSans.ttf", "rb")))
+        fprintf(stderr, "note: font \"%s\" not found, using DejaVuSans.ttf\n", path);
     if (!f) { brace_sdl_error("font file not found (put a .ttf file in the project folder)"); return NULL; }
     fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
     TTF_Font *font = (TTF_Font *)calloc(1, sizeof *font);

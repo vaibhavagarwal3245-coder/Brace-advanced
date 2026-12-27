@@ -84,6 +84,7 @@ final class ProjectStore: ObservableObject {
                 }
             }
             """),
+            (SQLiteService.databaseName, ""),      // an empty file is a valid, empty SQLite database
             ("sample.sql", """
             -- Runs one statement at a time. Everything is saved in ATHARV.sqlite (this project folder),
             -- so the data is still there next time and Python / C++ can open the same file.
@@ -209,8 +210,9 @@ final class ProjectStore: ObservableObject {
             do {
                 fileContents[key] = try String(contentsOf: url, encoding: .utf8)
             } catch {
-                fileContents[key] = ""
-                status = "Could not read \(url.lastPathComponent): \(error.localizedDescription)"
+                // Fonts, images and other binary files: never load them as empty text, or saving would erase them.
+                status = "\(url.lastPathComponent) is not a text file, so it can't be edited here"
+                return
             }
         }
         if !openFiles.contains(url) { openFiles.append(url) }
@@ -241,7 +243,8 @@ final class ProjectStore: ObservableObject {
         if ["db", "sqlite", "sqlite3"].contains(url.pathExtension.lowercased()) { return }
         pendingSaves[url.path]?.cancel()
         pendingSaves[url.path] = nil
-        writeFile(at: url, contents: fileContents[url.path] ?? "", updateStatus: true)
+        guard let contents = fileContents[url.path] else { return }     // never loaded: leave the file alone
+        writeFile(at: url, contents: contents, updateStatus: true)
     }
 
     private func writeFile(at url: URL, contents: String, updateStatus: Bool) {

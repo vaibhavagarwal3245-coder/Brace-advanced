@@ -21,6 +21,8 @@ struct ContentView: View {
     @State private var inputLine = ""
     @State private var sqlMode = false
     @State private var sqlPrompt = "sql> "
+    @State private var sqlDatabase = SQLiteService.databaseName
+    @State private var sqlHistory = InputHistory()
     @FocusState private var inputFocused: Bool
     @State private var showWheelImporter = false
     @State private var packages: [PythonPackage] = []
@@ -51,22 +53,21 @@ struct ContentView: View {
         return ["db", "sqlite", "sqlite3"].contains(url.pathExtension.lowercased()) ? url : nil
     }
 
+    /// Opens the SQL terminal on a database (nil keeps the current one) and shows the file in the explorer.
+    private func activateSQL(_ databaseURL: URL?) {
+        SQLiteService.shell.activateDatabase(projectURL: store.projectURL, databaseURL: databaseURL) {
+            sqlPrompt = SQLiteService.shell.prompt
+            sqlDatabase = SQLiteService.shell.databaseName
+            console.append("SQL terminal • \(sqlDatabase) • type .help for commands\n", kind: .system)
+            store.refreshFiles()
+        }
+    }
+
     private func enterSQLScreenIfNeeded() {
         if isSQLFile {
             terminalVisible = true
-            let wasAlreadyInSQLMode = sqlMode
             sqlMode = true
-            let databaseName = selectedSQLDatabaseURL?.lastPathComponent ?? SQLiteService.databaseName
-            console.append(wasAlreadyInSQLMode
-                ? "Connected to \(databaseName)\n"
-                : "SQL terminal • \(databaseName) • type .help for commands\n",
-                kind: .system)
-            SQLiteService.shell.activateDatabase(
-                projectURL: store.projectURL,
-                databaseURL: selectedSQLDatabaseURL
-            ) {
-                sqlPrompt = SQLiteService.shell.prompt
-            }
+            activateSQL(selectedSQLDatabaseURL)
             focusInput()
         } else if sqlMode && !execution.isRunning {
             sqlMode = false
@@ -354,8 +355,7 @@ struct ContentView: View {
         case "sql", "db", "sqlite", "sqlite3":
             // SQL files and database files open the persistent interactive shell; Run does not replay a script.
             sqlMode = true
-            let databaseName = selectedSQLDatabaseURL?.lastPathComponent ?? SQLiteService.databaseName
-            console.append("SQL terminal • \(databaseName) • type .help for commands\n", kind: .system)
+            activateSQL(selectedSQLDatabaseURL)
             focusInput()
         case "html", "htm":
             showPreview = true
@@ -386,6 +386,10 @@ struct ContentView: View {
                 Label("terminal", systemImage: "terminal")
                     .font(.system(.subheadline, design: .rounded).weight(.bold)).foregroundStyle(.secondary)
                 modeSwitch
+                if sqlMode {
+                    Label(sqlDatabase, systemImage: "cylinder").font(.caption.monospaced()).foregroundStyle(Self.mint)
+                        .lineLimit(1)
+                }
                 if execution.isRunning {
                     Text("running").font(.system(.caption2, design: .rounded).weight(.bold)).foregroundStyle(Self.mint)
                         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -417,7 +421,7 @@ struct ContentView: View {
                 guard !execution.isRunning else { return }
                 if !sqlMode {
                     sqlMode = true
-                    console.append("SQL terminal • \(SQLiteService.databaseName) • type .help for commands\n", kind: .system)
+                    activateSQL(selectedSQLDatabaseURL)
                     focusInput()
                 }
             }
@@ -446,6 +450,14 @@ struct ContentView: View {
                 .submitLabel(.send)
                 .focused($inputFocused)
                 .onSubmit { submitInput() }
+            if sqlMode {
+                Button { inputLine = sqlHistory.back(from: inputLine); focusInput() } label: { Image(systemName: "chevron.up") }
+                    .disabled(sqlHistory.isEmpty)
+                    .accessibilityLabel("Previous SQL line")
+                Button { inputLine = sqlHistory.forward(from: inputLine); focusInput() } label: { Image(systemName: "chevron.down") }
+                    .disabled(!sqlHistory.canGoForward)
+                    .accessibilityLabel("Next SQL line")
+            }
             Button("Send") { submitInput() }
                 .buttonStyle(.borderedProminent)
             if !sqlMode {
@@ -467,9 +479,14 @@ struct ContentView: View {
         let line = inputLine
         inputLine = ""
         if sqlMode {
-            SQLiteService.shell.submit(line, projectURL: store.projectURL, databaseURL: selectedSQLDatabaseURL, console: console,
+            sqlHistory.add(line)
+            SQLiteService.shell.submit(line, projectURL: store.projectURL, console: console,
                                        onExit: { sqlMode = false },
-                                       done: { sqlPrompt = SQLiteService.shell.prompt })
+                                       done: {
+                                           sqlPrompt = SQLiteService.shell.prompt
+                                           sqlDatabase = SQLiteService.shell.databaseName
+                                           store.refreshFiles()
+                                       })
         } else {
             execution.sendInput(line)
         }

@@ -237,6 +237,8 @@ final class ProjectStore: ObservableObject {
     }
 
     func save(_ url: URL) {
+        // SQLite database files are owned by SQLite; never overwrite them with editor text.
+        if ["db", "sqlite", "sqlite3"].contains(url.pathExtension.lowercased()) { return }
         pendingSaves[url.path]?.cancel()
         pendingSaves[url.path] = nil
         writeFile(at: url, contents: fileContents[url.path] ?? "", updateStatus: true)

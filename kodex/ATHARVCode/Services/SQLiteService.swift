@@ -117,8 +117,8 @@ final class SQLSession {
         guard !names.isEmpty else { return [] }
 
         func clip(_ value: String) -> String {
-            let flat = value.replacingOccurrences(of: "\\n", with: " ")
-                .replacingOccurrences(of: "\\r", with: " ")
+            let flat = value.replacingOccurrences(of: "\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
             return flat.count > maxColumnWidth
                 ? String(flat.prefix(maxColumnWidth - 3)) + "..."
                 : flat
@@ -140,12 +140,12 @@ final class SQLSession {
         }
         func border() -> String {
             "+" + widths.map { String(repeating: "-", count: $0 + 2) }
-                .joined(separator: "+") + "+\\n"
+                .joined(separator: "+") + "+\n"
         }
         func rowLine(_ cells: [String]) -> String {
             "|" + cells.enumerated().map { index, value in
                 " " + pad(value, to: widths[index]) + " "
-            }.joined(separator: "|") + "|\\n"
+            }.joined(separator: "|") + "|\n"
         }
 
         var lines: [SQLLine] = []

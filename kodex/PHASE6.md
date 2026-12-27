@@ -26,7 +26,14 @@
 
 ## Still required before Phase 6 is complete
 
-- Integrate and bundle the real C/C++ parser/highlighter offline.
+- [x] Add Runestone editor framework through Swift Package Manager.
+- [x] Add official Tree-sitter C and C++ grammars with their upstream highlight queries.
+- [x] Route .c/.h files to the C grammar and .cpp/.cc/.cxx/.hpp/.hh/.hxx files to the C++ grammar.
+- [x] Bundle the parser and query resources into the app through the package build.
+- [x] Keep the previous editor as fallback for non-C/C++ languages.
+- [ ] Verify package resolution and IPA compilation in GitHub Actions.
+- [ ] Manually test parser highlighting and editing behaviour on iPad.
+
 - Add tests for nested folder navigation, folder creation, nested file open/save/rename/delete, and project-root containment.
 - Add tests for C/C++ strings, raw strings, comments, preprocessor directives, templates, concepts, operators, and malformed/incomplete source while typing.
 - Verify that project-wide C/C++ compilation still works for files nested at arbitrary depth.

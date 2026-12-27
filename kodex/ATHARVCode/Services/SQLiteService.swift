@@ -292,7 +292,7 @@ final class SQLShell {
     private func activateSession(for url: URL) {
         let canonicalURL = url.standardizedFileURL
         let key = canonicalURL.path
-        guard activeDatabaseKey != key else { return }
+        if activeDatabaseKey == key, sessions[key] != nil { return }
         buffer = ""
         activeDatabaseKey = key
         if sessions[key] == nil {
@@ -375,29 +375,6 @@ final class SQLShell {
         return false
     }
 }
-            } else {
-                console.append("Error: could not open \(safe).\n", kind: .error)
-            }
-        case ".read":
-            let file = projectURL.appendingPathComponent(argument)
-            if argument.isEmpty || argument.contains("..") {
-                console.append("Error: usage .read <file.sql>\n", kind: .error)
-            } else if let script = try? String(contentsOf: file, encoding: .utf8), let session {
-                emit(session.run(script), to: console)
-            } else {
-                console.append("Error: could not read \(argument).\n", kind: .error)
-            }
-        case ".clear":
-            DispatchQueue.main.async { console.clear(message: "Brace • SQL terminal cleared\n") }
-        case ".exit", ".quit":
-            return true
-        default:
-            console.append("Error: unknown command \(name). Type .help\n", kind: .error)
-        }
-        return false
-    }
-}
-
 enum SQLiteService {
     /// Default database every language in a project shares.
     static let databaseName = "ATHARV.sqlite"

@@ -161,8 +161,9 @@ final class ProjectStore: ObservableObject {
             options: [.skipsHiddenFiles]
         )) ?? []
 
-        // The SQLite database is managed by the SQL terminal, not edited as text.
-        let hidden: Set<String> = ["sqlite", "sqlite3", "db", "db-wal", "db-shm", "db-journal", "sqlite-wal", "sqlite-shm", "sqlite-journal"]
+        // Show database files so users can open each one directly in the SQL terminal.
+        // Hide only SQLite's transient journal/sidecar files.
+        let hidden: Set<String> = ["db-wal", "db-shm", "db-journal", "sqlite-wal", "sqlite-shm", "sqlite-journal"]
         let shown = urls.filter { !hidden.contains($0.pathExtension.lowercased()) }
         files = shown.map { ProjectFile(url: $0) }.sorted {
             if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
@@ -202,7 +203,9 @@ final class ProjectStore: ObservableObject {
     func open(_ url: URL) {
         guard !ProjectFile(url: url).isDirectory else { return }
         let key = url.path
-        if fileContents[key] == nil {
+        let ext = url.pathExtension.lowercased()
+        let isDatabase = ["db", "sqlite", "sqlite3"].contains(ext)
+        if !isDatabase && fileContents[key] == nil {
             do {
                 fileContents[key] = try String(contentsOf: url, encoding: .utf8)
             } catch {

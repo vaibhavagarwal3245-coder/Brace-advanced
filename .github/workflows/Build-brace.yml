@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - brace-phase5
 
 permissions:
   contents: read
@@ -110,6 +111,37 @@ jobs:
           else
             echo "INFO: No dependency validator found."
           fi
+
+  # ==========================================
+  # C/C++ RUNTIME TESTS (Linux, real WAMR; not a substitute for testing on an iPad)
+  # ==========================================
+  runtime-tests:
+    name: C++ Runtime Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake gcc libsqlite3-dev
+
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          cd kodex
+          bash scripts/fetch_clang_toolchain.sh
+          bash scripts/build_eh_runtime.sh
+          bash tests/phase3/build_host.sh "$RUNNER_TEMP/host-build"
+          for n in 2 3 4 5; do
+            node "tests/phase$n/run_phase$n.mjs" "$RUNNER_TEMP/host-build/host"
+          done
 
   # ==========================================
   # JOB 2: MACOS IPA BUILD
@@ -225,12 +257,21 @@ jobs:
 
           test -s kodex/Vendor/wamr/include/wasm_export.h
           test -s kodex/Vendor/wamr/iphoneos/libvmlib.a
+          test -s kodex/Vendor/wamr/iphoneos/libatharv_eh.a
 
       - name: Fetch Clang toolchain
         run: |
           set -euo pipefail
           bash kodex/scripts/fetch_clang_toolchain.sh
           test -s kodex/ATHARVCode/Toolchain/clang/gen/bundle.js
+
+      - name: Build C++ exception libraries
+        run: |
+          set -euo pipefail
+          bash kodex/scripts/build_eh_runtime.sh
+          for lib in libc++ libc++abi libunwind; do
+            test -s "kodex/ATHARVCode/Toolchain/eh/$lib.a"
+          done
 
       - name: Diagnose WAMR dependency
         run: |

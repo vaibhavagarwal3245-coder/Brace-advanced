@@ -270,7 +270,7 @@ jobs:
           set -euo pipefail
           bash kodex/scripts/build_eh_runtime.sh
           for lib in libc++ libc++abi libunwind; do
-            test -s "kodex/ATHARVCode/Toolchain/eh/$lib.a"
+            test -s "kodex/ATHARVCode/Toolchain/eh/$lib.wasmlib"
           done
 
       - name: Diagnose WAMR dependency
@@ -325,6 +325,9 @@ jobs:
           echo "app=$APP" >> "$GITHUB_OUTPUT"
           echo "Found: $APP"
 
+      - name: Check exception libraries inside the built app
+        run: node kodex/scripts/check_eh_libs.mjs "${{ steps.app.outputs.app }}/Toolchain"
+
       - name: Package IPA
         run: |
           set -euo pipefail
@@ -339,6 +342,10 @@ jobs:
           zip -qry Brace-unsigned.ipa Payload
 
           test -s Brace-unsigned.ipa
+
+          rm -rf ipa-check && mkdir ipa-check
+          unzip -q Brace-unsigned.ipa -d ipa-check
+          node ../kodex/scripts/check_eh_libs.mjs ipa-check/Payload/*.app/Toolchain
 
           echo "IPA created successfully."
 

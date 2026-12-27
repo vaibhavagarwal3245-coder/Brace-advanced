@@ -28,7 +28,7 @@ struct CodeEditorView: UIViewRepresentable {
         textView.delegate = context.coordinator
         textView.backgroundColor = VSCodeTheme.background
         textView.textColor = VSCodeTheme.foreground
-        textView.font = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+        textView.font = UIFont.monospacedSystemFont(ofSize: 17, weight: .regular)
         textView.autocapitalizationType = .none
         textView.autocorrectionType = .no
         textView.spellCheckingType = .no
@@ -37,7 +37,8 @@ struct CodeEditorView: UIViewRepresentable {
         textView.smartInsertDeleteType = .no
         textView.keyboardDismissMode = .interactive
         textView.alwaysBounceVertical = true
-        textView.textContainerInset = UIEdgeInsets(top: 18, left: 14, bottom: 24, right: 14)
+        textView.textContainerInset = UIEdgeInsets(top: 20, left: 16, bottom: 28, right: 16)
+        textView.layoutManager.allowsNonContiguousLayout = false
         textView.text = text
         context.coordinator.applyHighlighting(to: textView, force: true)
         return textView

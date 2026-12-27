@@ -54,12 +54,19 @@ struct ContentView: View {
     private func enterSQLScreenIfNeeded() {
         if isSQLFile {
             terminalVisible = true
-            if !sqlMode {
-                sqlMode = true
-                let databaseName = selectedSQLDatabaseURL?.lastPathComponent ?? SQLiteService.databaseName
-                console.append("SQL terminal • \(databaseName) • type .help for commands\n", kind: .system)
+            let wasAlreadyInSQLMode = sqlMode
+            sqlMode = true
+            let databaseName = selectedSQLDatabaseURL?.lastPathComponent ?? SQLiteService.databaseName
+            console.append(wasAlreadyInSQLMode
+                ? "Connected to \(databaseName)\n"
+                : "SQL terminal • \(databaseName) • type .help for commands\n",
+                kind: .system)
+            SQLiteService.shell.activateDatabase(
+                projectURL: store.projectURL,
+                databaseURL: selectedSQLDatabaseURL
+            ) {
+                sqlPrompt = SQLiteService.shell.prompt
             }
-            sqlPrompt = SQLiteService.shell.prompt
             focusInput()
         } else if sqlMode && !execution.isRunning {
             sqlMode = false

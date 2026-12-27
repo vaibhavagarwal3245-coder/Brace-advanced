@@ -200,7 +200,14 @@ final class SQLSession {
 /// serial queue; output goes to the console from there.
 final class SQLShell {
     private let queue = DispatchQueue(label: "kodex.sql", qos: .userInitiated)
-    private var session: SQLSession?
+    /// Keep one live SQLite connection per database path. Switching files must never
+    /// redirect one database's commands into another database's connection.
+    private var sessions: [String: SQLSession] = [:]
+    private var activeDatabaseKey: String?
+    private var session: SQLSession? {
+        guard let activeDatabaseKey else { return nil }
+        return sessions[activeDatabaseKey]
+    }
     private var buffer = ""
     /// Prompt for the next line. Read it on the main thread after `done` was called.
     private(set) var prompt = "sql> "
@@ -280,11 +287,32 @@ final class SQLShell {
         }
     }
 
+    /// Activates a database by its canonical file path, reusing its own connection if
+    /// it has already been opened during this SQL-shell lifetime.
+    private func activateSession(for url: URL) {
+        let canonicalURL = url.standardizedFileURL
+        let key = canonicalURL.path
+        guard activeDatabaseKey != key else { return }
+        buffer = ""
+        activeDatabaseKey = key
+        if sessions[key] == nil {
+            sessions[key] = SQLSession(url: canonicalURL)
+        }
+        updatePrompt()
+    }
+
+    /// Called immediately when the user selects a .sqlite/.db file (not only on first query).
+    func activateDatabase(projectURL: URL, databaseURL: URL?, done: @escaping () -> Void) {
+        queue.async { [self] in
+            let wantedURL = databaseURL ?? SQLiteService.databaseURL(in: projectURL)
+            activateSession(for: wantedURL)
+            DispatchQueue.main.async { done() }
+        }
+    }
+
     private func ensureSession(_ projectURL: URL, databaseURL: URL? = nil) {
         let wantedURL = databaseURL ?? SQLiteService.databaseURL(in: projectURL)
-        if session?.url.standardizedFileURL == wantedURL.standardizedFileURL { return }
-        buffer = ""
-        session = SQLSession(url: wantedURL)
+        activateSession(for: wantedURL)
     }
 
     private func updatePrompt() {
@@ -319,9 +347,34 @@ final class SQLShell {
             let safe = argument.filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" }
             if safe.isEmpty || safe.hasPrefix(".") || safe != argument {
                 console.append("Error: give a plain file name such as notes.db\n", kind: .error)
-            } else if let opened = SQLSession(url: projectURL.appendingPathComponent(safe)) {
-                session = opened
-                console.append("Using \(safe)\n", kind: .success)
+            } else {
+                let targetURL = projectURL.appendingPathComponent(safe).standardizedFileURL
+                activateSession(for: targetURL)
+                if session != nil {
+                    console.append("Using \(safe)\n", kind: .success)
+                } else {
+                    console.append("Error: could not open \(safe).\n", kind: .error)
+                }
+            }
+        case ".read":
+            let file = projectURL.appendingPathComponent(argument)
+            if argument.isEmpty || argument.contains("..") {
+                console.append("Error: usage .read <file.sql>\n", kind: .error)
+            } else if let script = try? String(contentsOf: file, encoding: .utf8), let session {
+                emit(session.run(script), to: console)
+            } else {
+                console.append("Error: could not read \(argument).\n", kind: .error)
+            }
+        case ".clear":
+            DispatchQueue.main.async { console.clear(message: "Brace • SQL terminal cleared\n") }
+        case ".exit", ".quit":
+            return true
+        default:
+            console.append("Error: unknown command \(name). Type .help\n", kind: .error)
+        }
+        return false
+    }
+}
             } else {
                 console.append("Error: could not open \(safe).\n", kind: .error)
             }

@@ -111,23 +111,54 @@ final class SQLSession {
         return true
     }
 
-    /// Aligned text table:  id │ title │ done
+    /// Full-border, grid-style SQL result table using box-drawing characters.
+    /// Every cell is enclosed on all four sides, like a desktop database client.
     static func table(names: [String], rows: [[String]]) -> [SQLLine] {
+        guard !names.isEmpty else { return [] }
+
         func clip(_ value: String) -> String {
             let flat = value.replacingOccurrences(of: "\n", with: "↵")
-            return flat.count > maxColumnWidth ? String(flat.prefix(maxColumnWidth - 1)) + "…" : flat
+                .replacingOccurrences(of: "\r", with: "↵")
+            return flat.count > maxColumnWidth
+                ? String(flat.prefix(maxColumnWidth - 1)) + "…"
+                : flat
         }
-        let shownRows = rows.map { $0.map(clip) }
-        var widths = names.map { max(1, $0.count) }
-        for row in shownRows { for (index, cell) in row.enumerated() where index < widths.count { widths[index] = max(widths[index], cell.count) } }
-        func pad(_ value: String, _ width: Int) -> String { value.padding(toLength: width, withPad: " ", startingAt: 0) }
-        func join(_ cells: [String]) -> String {
-            cells.enumerated().map { pad($0.element, widths[$0.offset]) }.joined(separator: " │ ")
+
+        let headers = names.map(clip)
+        let shownRows = rows.map { row in
+            headers.indices.map { index in clip(index < row.count ? row[index] : "") }
         }
+        var widths = headers.map { max(1, $0.count) }
+        for row in shownRows {
+            for index in row.indices {
+                widths[index] = max(widths[index], row[index].count)
+            }
+        }
+
+        func pad(_ value: String, to width: Int) -> String {
+            value + String(repeating: " ", count: max(0, width - value.count))
+        }
+        func border(_ left: String, _ middle: String, _ right: String) -> String {
+            left + widths.map { String(repeating: "─", count: $0 + 2) }
+                .joined(separator: middle) + right + "\n"
+        }
+        func rowLine(_ cells: [String]) -> String {
+            "│" + cells.enumerated().map { index, value in
+                " " + pad(value, to: widths[index]) + " "
+            }.joined(separator: "│") + "│\n"
+        }
+
         var lines: [SQLLine] = []
-        lines.append(SQLLine(text: " " + join(names) + "\n", kind: .compiler))
-        lines.append(SQLLine(text: "─" + widths.map { String(repeating: "─", count: $0) }.joined(separator: "─┼─") + "─\n", kind: .system))
-        for row in shownRows { lines.append(SQLLine(text: " " + join(row) + "\n", kind: .output)) }
+        lines.append(SQLLine(text: border("┌", "┬", "┐"), kind: .system))
+        lines.append(SQLLine(text: rowLine(headers), kind: .compiler))
+        lines.append(SQLLine(text: border("├", "┼", "┤"), kind: .system))
+        for (index, row) in shownRows.enumerated() {
+            lines.append(SQLLine(text: rowLine(row), kind: .output))
+            if index < shownRows.count - 1 {
+                lines.append(SQLLine(text: border("├", "┼", "┤"), kind: .system))
+            }
+        }
+        lines.append(SQLLine(text: border("└", "┴", "┘"), kind: .system))
         return lines
     }
 

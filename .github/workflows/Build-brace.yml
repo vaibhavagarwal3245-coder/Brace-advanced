@@ -8,6 +8,7 @@ on:
       - brace-phase5
       - brace-phase6-editor-file-browser
       - brace-phase7-runtime-threading
+      - brace-phase8-repair
 
 permissions:
   contents: read

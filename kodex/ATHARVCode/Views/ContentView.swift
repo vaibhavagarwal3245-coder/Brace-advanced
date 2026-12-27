@@ -141,12 +141,22 @@ struct ContentView: View {
                 Text("brace").font(.system(size: 22, weight: .black, design: .rounded))
                     .foregroundStyle(Self.glow)
             }.padding(.vertical, 18)
-            HStack {
-                Text(store.projectURL.lastPathComponent).font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Spacer()
-                Button { showNewFile = true } label: { Image(systemName: "doc.badge.plus") }.help("New file")
-                Button { showNewFolder = true } label: { Image(systemName: "folder.badge.plus") }.help("New folder")
+            HStack(spacing: 8) {
+                if !store.isAtProjectRoot {
+                    Button { store.navigateUp() } label: { Image(systemName: "arrow.up") }
+                        .help("Go to parent folder")
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.currentDirectoryURL.lastPathComponent).font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    if !store.isAtProjectRoot {
+                        Text(store.currentDirectoryURL.path.replacingOccurrences(of: store.projectURL.path, with: ""))
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                Button { showNewFile = true } label: { Image(systemName: "doc.badge.plus") }.help("New file in this folder")
+                Button { showNewFolder = true } label: { Image(systemName: "folder.badge.plus") }.help("New folder here")
                 Button { store.refreshFiles() } label: { Image(systemName: "arrow.clockwise") }
             }.padding(.horizontal, 12).padding(.bottom, 10)
             Divider()
@@ -175,7 +185,7 @@ struct ContentView: View {
             if store.selectedFile == file.url { Circle().fill(Self.accent).frame(width: 6, height: 6) }
         }
         .contentShape(Rectangle())
-        .onTapGesture { store.open(file.url) }
+        .onTapGesture { file.isDirectory ? store.navigateIntoFolder(file.url) : store.open(file.url) }
         .contextMenu {
             Button("Rename", systemImage: "pencil") {
                 renameTarget = file.url; nameInput = file.name; showRename = true

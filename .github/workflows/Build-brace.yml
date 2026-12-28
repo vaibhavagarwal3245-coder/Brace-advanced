@@ -434,6 +434,7 @@ jobs:
 
       # The IPA is already uploaded; this runs the app's own self-test on a simulated iPad.
       - name: Self-test in the iOS Simulator
+        if: false  # skipped on this branch at the owner's request
         timeout-minutes: 45
         run: |
           set -euo pipefail

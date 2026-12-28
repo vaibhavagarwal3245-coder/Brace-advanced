@@ -184,6 +184,10 @@ enum SelfTest {
         list.append(Case(name: "py-numpy-second-run", file: "main.py", source: "import numpy, sys\nprint('again', int(numpy.ones(3).sum()))\n",
                          mustContain: ["again 3"]))
 
+        list.append(Case(name: "py-3d", file: "main.py",
+                         source: "import brace3d as b3\nb3.view(b3.torus(), seconds=1)\nprint('3d-ok', len(b3.torus().faces))\n",
+                         mustContain: ["3d-ok 336"]))
+
         // ---------------- C ----------------
         list.append(Case(name: "c-hello", file: "main.c",
                          source: "#include <stdio.h>\nint main(void){ printf(\"hello from c %d\\n\", 6*7); return 0; }\n",

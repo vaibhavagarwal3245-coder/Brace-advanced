@@ -152,51 +152,12 @@ jobs:
             node "tests/phase$n/run_phase$n.mjs" "$RUNNER_TEMP/host-build/host"
           done
 
-  # pandas has no official iOS wheel, so it is compiled from source.
-  pandas-ios:
-    name: Build pandas for iOS
-    runs-on: macos-15
-    steps:
-      - uses: actions/cache@v4
-        id: cache
-        with:
-          path: wheelhouse
-          key: pandas-3.1.2-cp314-ios17-v1
-      - uses: actions/setup-python@v5
-        if: steps.cache.outputs.cache-hit != 'true'
-        with:
-          python-version: "3.14"
-      - name: Cross-compile pandas
-        if: steps.cache.outputs.cache-hit != 'true'
-        env:
-          CIBW_BUILD: "cp314-ios_arm64_iphoneos cp314-ios_arm64_iphonesimulator"
-          CIBW_XBUILD_TOOLS: ninja
-          CIBW_TEST_SKIP: "*"
-          # Only a release candidate of NumPy has iOS wheels; never compile NumPy here.
-          CIBW_ENVIRONMENT: "PIP_PRE=1 PIP_ONLY_BINARY=numpy IPHONEOS_DEPLOYMENT_TARGET=17.0"
-          IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-        run: |
-          set -euo pipefail
-          brew list ninja >/dev/null 2>&1 || brew install ninja
-          python3 -m pip install cibuildwheel
-          mkdir -p sdist
-          URL=$(curl -fsSL https://pypi.org/pypi/pandas/3.1.2/json | python3 -c 'import sys,json; print(next(u["url"] for u in json.load(sys.stdin)["urls"] if u["packagetype"]=="sdist"))')
-          curl -fL --retry 3 -o sdist/pandas-3.1.2.tar.gz "$URL"
-          python3 -m cibuildwheel --platform ios --output-dir wheelhouse sdist/pandas-3.1.2.tar.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pandas-ios-wheels
-          path: wheelhouse/*.whl
-          if-no-files-found: error
-
   # ==========================================
   # JOB 2: MACOS IPA BUILD
   # ==========================================
   build-ios:
     name: Build iOS IPA
     runs-on: macos-15
-    needs: pandas-ios
-    if: ${{ !cancelled() }}
 
     steps:
       - name: Checkout repository
@@ -298,16 +259,55 @@ jobs:
           fi
 
           echo "Python framework found."
-      - name: Fetch pandas wheels
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: pandas-ios-wheels
-          path: pandas-wheels
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
+
+      # pandas has no official iOS wheel. It is compiled here (one runner) and cached.
+      - name: Restore pandas wheels
+        id: pandas-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: pandas-wheels
+          key: pandas-3.1.2-cp314-ios17-v1
+
+      - name: Cross-compile pandas
+        id: pandas-build
+        if: steps.pandas-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          CIBW_BUILD: "cp314-ios_arm64_iphoneos cp314-ios_arm64_iphonesimulator"
+          CIBW_XBUILD_TOOLS: ninja
+          CIBW_TEST_SKIP: "*"
+          # Only a release candidate of NumPy has iOS wheels; never compile NumPy here.
+          CIBW_ENVIRONMENT: "PIP_PRE=1 PIP_ONLY_BINARY=numpy IPHONEOS_DEPLOYMENT_TARGET=17.0"
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p build
+          {
+            set -e
+            command -v ninja || brew install ninja
+            python3 -m pip install cibuildwheel
+            mkdir -p sdist
+            URL=$(curl -fsSL https://pypi.org/pypi/pandas/3.1.2/json | python3 -c 'import sys,json; print(next(u["url"] for u in json.load(sys.stdin)["urls"] if u["packagetype"]=="sdist"))')
+            curl -fL --retry 3 -o sdist/pandas-3.1.2.tar.gz "$URL"
+            python3 -m cibuildwheel --platform ios --output-dir pandas-wheels sdist/pandas-3.1.2.tar.gz
+          } 2>&1 | tee build/pandas.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" != 0 ]; then
+            # Put the real error where it can be read without downloading the log.
+            echo "::error title=pandas build::$(grep -iE 'error|failed' build/pandas.log | tail -25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          fi
+          exit $status
+
+      - name: Save pandas wheels
+        if: steps.pandas-build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: pandas-wheels
+          key: pandas-3.1.2-cp314-ios17-v1
 
       - name: Bundle NumPy and pandas
         run: bash kodex/scripts/add_numeric_packages.sh iphoneos "$PWD/pandas-wheels"
@@ -466,5 +466,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Brace-Build-Logs
-          path: build/build.log
+          path: |
+            build/build.log
+            build/pandas.log
           if-no-files-found: ignore

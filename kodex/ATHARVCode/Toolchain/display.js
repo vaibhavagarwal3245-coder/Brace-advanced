@@ -39,6 +39,11 @@ window.braceCommands = (json) => {
     else if (op === 'clear') { ctx.fillStyle = a[0]; ctx.fillRect(0, 0, canvas.width, canvas.height); }
     else if (op === 'rect') { ctx.fillStyle = ctx.strokeStyle = a[4]; if (a[5]) ctx.fillRect(a[0], a[1], a[2], a[3]); else ctx.strokeRect(a[0] + 0.5, a[1] + 0.5, a[2] - 1, a[3] - 1); }
     else if (op === 'line') { ctx.strokeStyle = a[4]; ctx.lineWidth = a[5]; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[2], a[3]); ctx.stroke(); ctx.lineWidth = 1; }
+    else if (op === 'poly') {
+      const p = a[0]; ctx.fillStyle = ctx.strokeStyle = a[1]; ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     else if (op === 'circle') { ctx.fillStyle = ctx.strokeStyle = a[3]; ctx.beginPath(); ctx.arc(a[0], a[1], a[2], 0, 2 * Math.PI); if (a[4]) ctx.fill(); else ctx.stroke(); }
     else if (op === 'text') { ctx.fillStyle = a[3]; ctx.font = a[4] + 'px sans-serif'; ctx.textBaseline = 'top'; ctx.fillText(a[2], a[0], a[1]); }
   }

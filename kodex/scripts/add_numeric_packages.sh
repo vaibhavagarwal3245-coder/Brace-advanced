@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 SDK="$1"; WHEELS="${2:-}"
 APP=ATHARVCode/Resources/app
 # Remove the other SDK's binaries first; only the two checked-in scripts stay.
-find "$APP" -mindepth 1 -maxdepth 1 ! -name atharv_runner.py ! -name brace_graphics.py -exec rm -rf {} +
+find "$APP" -mindepth 1 -maxdepth 1 ! -name atharv_runner.py ! -name brace_graphics.py ! -name brace3d.py -exec rm -rf {} +
 TAG="arm64_${SDK}"
 python3 -m pip download --no-deps --only-binary=:all: --python-version 3.14 --implementation cp --abi cp314 \
   --platform "ios_17_0_${TAG}" numpy==2.6.0rc1 -d "build/wheels-$SDK"

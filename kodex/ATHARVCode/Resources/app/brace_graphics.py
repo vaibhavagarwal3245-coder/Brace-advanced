@@ -35,6 +35,11 @@ def circle(x, y, radius, color="#fff", fill=True):
     _ops.append(["circle", x, y, radius, color, fill])
 
 
+def polygon(points, color="#fff"):
+    """Filled polygon; points is a flat list [x1, y1, x2, y2, ...]."""
+    _ops.append(["poly", points, color])
+
+
 def text(x, y, value, color="#fff", size=20):
     _ops.append(["text", x, y, str(value), color, size])
 

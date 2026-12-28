@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Three scenes: symbols drifting in space, converging into braces, then the Brace logo.
+/// Symbols feed a core, an exploded reactor assembles around it, then collapses into the Brace logo.
 struct IntroAnimationView: View {
     let onFinish: () -> Void
 
@@ -65,95 +65,155 @@ struct IntroAnimationView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private static let teal = Color(red: 0.39, green: 0.90, blue: 0.89)
+    private static let orange = Color(red: 1.0, green: 0.60, blue: 0.27)
+    private static let backdrop = Color(red: 0.027, green: 0.063, blue: 0.082)
+
+    /// Position along the axis (-1...1), radius, and ring style.
+    private static let layers: [(p: Double, r: Double, kind: Int)] = [
+        (-0.62, 0.07, 0), (-0.54, 0.10, 1), (-0.47, 0.06, 3), (-0.36, 0.17, 2), (-0.30, 0.27, 0), (-0.25, 0.23, 1), (-0.19, 0.19, 2),
+        (0.20, 0.21, 2), (0.25, 0.27, 1), (0.31, 0.31, 0), (0.37, 0.24, 2), (0.47, 0.08, 3), (0.55, 0.13, 1), (0.62, 0.08, 0),
+    ]
+
     private func draw(_ context: inout GraphicsContext, size: CGSize, t: Double) {
-        SpaceRenderer.draw(&context, size: size, time: t)
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let unit = min(size.width, size.height)
-        let gather = ease((t - 2.4) / 2.0)
-        let morph = ease((t - 4.6) / 0.9)
+        let w = Double(size.width), h = Double(size.height), unit = min(w, h)
+        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Self.backdrop))
+        var grid = Path()
+        for x in stride(from: 0.0, to: w, by: 44) { grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: h)) }
+        for y in stride(from: 0.0, to: h, by: 44) { grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: w, y: y)) }
+        context.stroke(grid, with: .color(Self.teal.opacity(0.05)), lineWidth: 1)
 
-        // Scene 2: tilted rings turning around the meeting point.
-        let ringStrength = ease((t - 2.9) / 1.0)
-        if ringStrength > 0 {
-            for i in 0..<3 {
-                var ring = context
-                ring.translateBy(x: center.x, y: center.y)
-                ring.rotate(by: .radians(t * (0.5 + Double(i) * 0.25) * (i == 1 ? -1 : 1)))
-                let r = unit * (0.30 + Double(i) * 0.06) * (1.4 - 0.4 * ringStrength)
-                let rect = CGRect(x: -r, y: -r * 0.42, width: r * 2, height: r * 0.84)
-                ring.stroke(Path(ellipseIn: rect), with: .linearGradient(
-                    Gradient(colors: [BraceStyle.cyan.opacity(0.8 * ringStrength), .clear, BraceStyle.pink.opacity(0.6 * ringStrength)]),
-                    startPoint: CGPoint(x: -r, y: 0), endPoint: CGPoint(x: r, y: 0)), lineWidth: 1.5)
-            }
-        }
+        let merge = ease((t - 4.6) / 1.1)
+        readouts(&context, w: w, h: h, t: t)
 
-        // Symbols float (scene 1), then fly into the two brace outlines with light trails (scene 2).
-        let resolved = Self.symbols.map {
-            context.resolve(Text($0).font(.system(size: 26, weight: .bold, design: .monospaced)).foregroundColor(BraceStyle.cyan))
-        }
-        let count = 64
-        for i in 0..<count {
+        var glow = context
+        glow.blendMode = .plusLighter
+        glow.translateBy(x: w / 2, y: h / 2)
+
+        // Code symbols are pulled into the core.
+        for i in 0..<48 {
             let seed = Double(i) + 1
-            let depth = 0.5 + SpaceRenderer.unit(seed * 3)
-            let home = CGPoint(
-                x: SpaceRenderer.unit(seed * 5) * size.width + sin(t * depth * 0.6 + seed) * 30 * depth,
-                y: SpaceRenderer.unit(seed * 11) * size.height + cos(t * depth * 0.5 + seed) * 26 * depth)
-            let target = bracePoint(index: i, count: count, center: center, height: unit * 0.46)
-            func position(_ p: Double) -> CGPoint {
-                let swirl = sin(p * .pi) * unit * 0.16
-                return CGPoint(x: home.x + (target.x - home.x) * p + cos(seed) * swirl,
-                               y: home.y + (target.y - home.y) * p + sin(seed) * swirl)
-            }
-            let now = position(gather)
-            let alpha = (0.35 + 0.45 * (depth - 0.5)) * (1 - morph) * ease(t / 0.8)
-            if gather > 0.02 && gather < 0.98 {
-                var trail = Path()
-                trail.move(to: position(max(0, gather - 0.12)))
-                trail.addLine(to: now)
-                context.stroke(trail, with: .color(BraceStyle.violet.opacity(0.6 * alpha)), lineWidth: 2 * depth)
-            }
-            var symbol = context
-            symbol.opacity = alpha
-            symbol.translateBy(x: now.x, y: now.y)
-            symbol.scaleBy(x: depth * (1 - 0.45 * gather), y: depth * (1 - 0.45 * gather))
-            symbol.draw(resolved[i % resolved.count], at: .zero)
+            let k = ease((t - SpaceRenderer.unit(seed) * 0.8) / 2.6)
+            if k >= 1 { continue }
+            var symbol = glow
+            symbol.opacity = (1 - k) * ease(t / 0.5)
+            symbol.draw(Text(Self.symbols[i % Self.symbols.count])
+                .font(.system(size: 14 + 8 * SpaceRenderer.unit(seed * 3), design: .monospaced))
+                .foregroundColor(i % 4 == 0 ? Self.orange : Self.teal),
+                at: CGPoint(x: (SpaceRenderer.unit(seed * 7) - 0.5) * w * 1.2 * (1 - k),
+                            y: (SpaceRenderer.unit(seed * 11) - 0.5) * h * 1.2 * (1 - k)))
         }
 
-        // The assembled braces glow, then part to frame the logo (scene 3).
-        let braces = ease((t - 3.9) / 0.8)
-        guard braces > 0 else { return }
-        let spread = unit * 0.20 * morph
+        var axis = glow
+        axis.rotate(by: .radians(-min(1.1, max(0.55, atan2(h, w)))))
+        let length = hypot(w, h) * 0.62
+        for layer in Self.layers where layer.p < 0 { ring(axis, layer, t: t, unit: unit, length: length, merge: merge) }
+        core(axis, t: t, unit: unit, merge: merge)
+        for layer in Self.layers where layer.p > 0 { ring(axis, layer, t: t, unit: unit, length: length, merge: merge) }
+
+        // Shockwave, then the braces open around the logo.
+        let burst = ease((t - 4.8) / 1.1)
+        guard burst > 0 else { return }
+        let r = unit * 0.8 * burst
+        glow.stroke(Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)),
+                    with: .color(Self.teal.opacity(1 - burst)), lineWidth: 3)
+        var braces = glow
+        braces.opacity = burst
+        braces.addFilter(.shadow(color: Self.teal, radius: 22))
         for (glyph, side) in [("{", -1.0), ("}", 1.0)] {
-            var layer = context
-            layer.opacity = braces
-            layer.addFilter(.shadow(color: BraceStyle.violet, radius: 26))
-            let text = layer.resolve(Text(glyph)
-                .font(.system(size: unit * 0.46, weight: .ultraLight, design: .rounded))
-                .foregroundColor(.white.opacity(1 - 0.35 * morph)))
-            layer.draw(text, at: CGPoint(x: center.x + side * (unit * 0.17 + spread), y: center.y))
+            braces.draw(Text(glyph).font(.system(size: unit * 0.46, weight: .ultraLight, design: .rounded)).foregroundColor(.white),
+                        at: CGPoint(x: side * unit * (0.34 + 0.15 * (1 - burst)), y: 0))
+        }
+    }
+
+    private func ring(_ context: GraphicsContext, _ layer: (p: Double, r: Double, kind: Int),
+                      t: Double, unit: Double, length: Double, merge: Double) {
+        let e = ease((t - 0.3 - abs(layer.p) * 1.3) / 1.5)
+        guard e > 0 else { return }
+        var c = context
+        c.translateBy(x: layer.p * length * (1 + (1 - e) * 1.6) * (1 - merge * 0.93), y: 0)
+        c.opacity = e * (1 - merge * 0.6)
+        let r = layer.r * unit * (0.4 + 0.6 * e) * (1 - merge * 0.25)
+        let spin = t * (layer.kind % 2 == 0 ? 1.0 : -1.0)
+
+        func oval(_ scale: Double) -> Path {
+            Path(ellipseIn: CGRect(x: -r * scale * 0.45, y: -r * scale, width: r * scale * 0.9, height: r * scale * 2))
+        }
+        func dots(_ scale: Double, _ count: Int, _ color: Color, _ speed: Double) {
+            var path = Path()
+            for i in 0..<count {
+                let a = Double(i) / Double(count) * 2 * .pi + spin * speed
+                let j = scale * (1 + (SpaceRenderer.unit(Double(i)) - 0.5) * 0.07)
+                path.addRect(CGRect(x: cos(a) * r * 0.45 * j, y: sin(a) * r * j, width: 2, height: 2))
+            }
+            c.fill(path, with: .color(color))
+        }
+        func line(_ scale: Double, _ color: Color, _ width: Double, _ dash: [CGFloat], _ speed: Double) {
+            c.stroke(oval(scale), with: .color(color), style: StrokeStyle(lineWidth: width, dash: dash, dashPhase: spin * speed))
         }
 
-        // A burst of light at the moment of transformation, followed by ripples.
-        for i in 0..<3 {
-            let p = (t - 4.6 - Double(i) * 0.28) / 1.6
-            if p > 0 && p < 1 {
-                let r = unit * 0.75 * p
-                context.stroke(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
-                               with: .color(BraceStyle.cyan.opacity(0.55 * (1 - p))), lineWidth: 2)
+        switch layer.kind {
+        case 0:
+            line(1, Self.teal.opacity(0.8), 1, [], 0)
+            line(0.88, Self.teal.opacity(0.7), 5, [2, 5], 24)
+            dots(1.12, 90, Self.teal, 0.15)
+        case 1:
+            dots(1, 100, Self.teal, 0.2)
+            dots(0.78, 56, .white.opacity(0.6), -0.4)
+            line(0.55, Self.teal.opacity(0.6), 1, [6, 4], 20)
+        case 2:
+            line(1, Self.orange, 2, [CGFloat(r * 0.7), CGFloat(r * 0.3)], 50)
+            line(0.82, Self.teal.opacity(0.6), 1.5, [], 0)
+            line(0.66, Self.teal.opacity(0.55), 7, [1, 4], -30)
+            dots(0.92, 48, Self.orange, -0.3)
+        default:
+            for k in -5...5 {
+                var coil = c
+                coil.translateBy(x: Double(k) * unit * 0.006, y: 0)
+                coil.stroke(oval(1), with: .color(k % 3 == 0 ? Self.teal : Self.orange),
+                            style: StrokeStyle(lineWidth: 1.5, dash: [3, 3], dashPhase: spin * 40))
             }
         }
     }
 
-    /// Point on the outline of "{" (even indices) or "}" (odd indices).
-    private func bracePoint(index: Int, count: Int, center: CGPoint, height: Double) -> CGPoint {
-        let side: Double = index % 2 == 0 ? -1 : 1
-        let p = Double(index / 2) / Double(count / 2 - 1)
-        let y = (p - 0.5) * height
-        let fromMiddle = abs(p - 0.5) * 2
-        let tip = pow(max(0, 1 - fromMiddle * 4), 2) * 0.10
-        let hook = pow(max(0, fromMiddle - 0.75) * 4, 2) * 0.09
-        let x = height * (0.37 + tip - hook)
-        return CGPoint(x: center.x + side * x, y: center.y + y)
+    private func core(_ context: GraphicsContext, t: Double, unit: Double, merge: Double) {
+        let e = ease((t - 1.4) / 1.4)
+        guard e > 0 else { return }
+        var c = context
+        c.opacity = e * (1 - merge * 0.75)
+        let r = unit * (0.13 + 0.03 * merge) * e
+        c.fill(Path(ellipseIn: CGRect(x: -r * 2, y: -r * 2, width: r * 4, height: r * 4)),
+               with: .radialGradient(Gradient(colors: [Self.orange.opacity(0.35), .clear]), center: .zero, startRadius: 0, endRadius: r * 2))
+        var hot = Path(), cool = Path()
+        for i in 0..<800 {
+            let seed = Double(i) + 1
+            let a = SpaceRenderer.unit(seed) * 2 * .pi + t * (0.2 + SpaceRenderer.unit(seed * 3) * 0.5)
+            let d = sqrt(SpaceRenderer.unit(seed * 7)) * r * (1 + 0.08 * sin(t * 3 + seed))
+            let dot = CGRect(x: cos(a) * d, y: sin(a) * d * 0.85, width: 2, height: 2)
+            if i % 5 == 0 { cool.addRect(dot) } else { hot.addRect(dot) }
+        }
+        c.fill(hot, with: .color(Self.orange))
+        c.fill(cool, with: .color(Self.teal))
+    }
+
+    private func readouts(_ context: inout GraphicsContext, w: Double, h: Double, t: Double) {
+        var c = context
+        c.opacity = ease((t - 0.6) / 1.0)
+        c.draw(Text(t < 4.6 ? "ASSEMBLING CORE" : "CORE ONLINE").font(.system(size: 22, design: .monospaced)).foregroundColor(.white),
+               at: CGPoint(x: 28, y: 64), anchor: .leading)
+        c.fill(Path(CGRect(x: 28, y: 84, width: 220 * min(1, t / 4.6), height: 3)), with: .color(t < 4.6 ? Self.orange : Self.teal))
+        for (i, name) in ["C", "C++", "Python", "SQL", "HTML", "JavaScript"].enumerated() {
+            var row = c
+            row.opacity = ease((t - 1.2 - Double(i) * 0.3) / 0.4)
+            row.draw(Text(name).font(.system(size: 13, design: .monospaced)).foregroundColor(Self.teal),
+                     at: CGPoint(x: 28, y: h - 170 + Double(i) * 20), anchor: .leading)
+        }
+        var wave = Path()
+        for i in 0..<Int(w / 6) {
+            let v = 3 + abs(sin(Double(i) * 0.4 + t * 4) * SpaceRenderer.unit(Double(i))) * 16
+            wave.addRect(CGRect(x: Double(i) * 6, y: h - 28 - v / 2, width: 2, height: v))
+        }
+        c.fill(wave, with: .color(Self.teal.opacity(0.5)))
     }
 
     private func ease(_ x: Double) -> Double {

@@ -147,6 +147,7 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) { settingsSheet }
         .sheet(isPresented: $display.isPresented) { BraceDisplayView() }
         .onChange(of: router.request) { request in handle(request) }
+        .overlay { LiveBackdrop(active: router.stage == .workspace) }
     }
 
     private func handle(_ request: AppRouter.Request?) {
@@ -792,5 +793,50 @@ enum CodeCheck {
         }
         if let open = stack.last { return Issue(line: open.1, message: "\(open.0) is never closed", range: NSRange(location: open.2, length: 1)) }
         return nil
+    }
+}
+
+/// Always-moving code symbols, HUD rings and a scan line, drawn faintly over the workspace.
+struct LiveBackdrop: View {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active || reduceMotion || scenePhase != .active)) { timeline in
+            Canvas { context, size in
+                let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+                let w = Double(size.width), h = Double(size.height)
+                let symbols = ["{ }", "</>", "=>", "def", "int", "#", "&&"].map {
+                    context.resolve(Text($0).font(.system(size: 18, design: .monospaced)).foregroundColor(BraceStyle.cyan))
+                }
+                for i in 0..<34 {
+                    let seed = Double(i) + 1
+                    let speed = 12 + 30 * SpaceRenderer.unit(seed * 3)
+                    var layer = context
+                    layer.opacity = 0.10 + 0.14 * SpaceRenderer.unit(seed * 5)
+                    layer.draw(symbols[i % symbols.count], at: CGPoint(
+                        x: SpaceRenderer.unit(seed * 7) * w + sin(t + seed) * 14,
+                        y: h - (SpaceRenderer.unit(seed * 11) * h + t * speed).truncatingRemainder(dividingBy: max(h, 1))))
+                }
+                let center = CGPoint(x: w - 110, y: h * 0.32)
+                for i in 0..<4 {
+                    var ring = context
+                    ring.translateBy(x: center.x, y: center.y)
+                    ring.rotate(by: .radians(t * (0.3 + 0.2 * Double(i)) * (i % 2 == 0 ? 1 : -1)))
+                    let r = 36 + Double(i) * 20
+                    ring.stroke(Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)),
+                                with: .color((i % 2 == 0 ? BraceStyle.violet : BraceStyle.pink).opacity(0.35)),
+                                style: StrokeStyle(lineWidth: 2, dash: [CGFloat(r), 14, 4, 14]))
+                }
+                let y = (t * 90).truncatingRemainder(dividingBy: max(h, 1))
+                context.fill(Path(CGRect(x: 0, y: y - 40, width: w, height: 40)), with: .linearGradient(
+                    Gradient(colors: [.clear, BraceStyle.violet.opacity(0.12)]),
+                    startPoint: CGPoint(x: 0, y: y - 40), endPoint: CGPoint(x: 0, y: y)))
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

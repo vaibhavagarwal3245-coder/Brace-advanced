@@ -6,6 +6,7 @@ struct LauncherView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var appeared = false
+    @State private var picked: String?
 
     private struct Language: Identifiable {
         let id: String
@@ -66,6 +67,9 @@ struct LauncherView: View {
         }
         .foregroundStyle(.white)
         .onAppear { appeared = true }
+        .sheet(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
+            if let language = picked { fileList(language) }
+        }
     }
 
     private var header: some View {
@@ -97,8 +101,41 @@ struct LauncherView: View {
     }
 
     private func choose(_ language: String) {
-        store.openOrCreateLanguageFile(language)
-        router.go(.workspace)
+        picked = language
+    }
+
+    private func fileList(_ language: String) -> some View {
+        let files = store.allFiles(for: language)
+        return NavigationStack {
+            List {
+                if files.isEmpty { Text("No \(language) files yet").foregroundStyle(.secondary) }
+                ForEach(files, id: \.path) { url in
+                    Button {
+                        picked = nil
+                        store.languageFilter = language
+                        store.open(url)
+                        router.go(.workspace)
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(url.lastPathComponent).font(.system(.body, design: .monospaced))
+                            Text(url.deletingLastPathComponent().lastPathComponent).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Button {
+                    picked = nil
+                    store.navigateToProjectRoot()
+                    store.openOrCreateLanguageFile(language)
+                    router.go(.workspace)
+                } label: {
+                    Label(files.isEmpty ? "Create a \(language) file" : "Open the main \(language) file",
+                          systemImage: files.isEmpty ? "plus" : "doc")
+                }
+            }
+            .navigationTitle("\(language) files")
+            .toolbar { Button("Close") { picked = nil } }
+        }
+        .preferredColorScheme(.dark)
     }
 
     private func card(glyph: String, title: String, detail: String, color: Color) -> some View {

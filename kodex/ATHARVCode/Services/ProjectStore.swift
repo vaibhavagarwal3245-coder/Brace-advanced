@@ -15,11 +15,25 @@ final class ProjectStore: ObservableObject {
     @Published var languageFilter: String?
 
     var visibleFiles: [ProjectFile] {
+        guard let language = languageFilter else { return files }
+        let allowed = Self.extensions(for: language)
+        return files.filter { $0.isDirectory || allowed.contains($0.fileExtension.lowercased()) }
+    }
+
+    /// Every file of one language, including those in subfolders.
+    func allFiles(for language: String) -> [URL] {
+        let allowed = Self.extensions(for: language)
+        let found = FileManager.default.enumerator(at: projectURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        return (found?.allObjects as? [URL] ?? [])
+            .filter { allowed.contains($0.pathExtension.lowercased()) }
+            .sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    static func extensions(for language: String) -> [String] {
         let map = ["python": ["py", "pyw"], "c": ["c", "h"], "c++": ["cpp", "cc", "cxx", "hpp", "h"], "java": ["java"],
                    "sql": ["sql", "db", "sqlite", "sqlite3"], "html": ["html", "htm", "css"], "javascript": ["js", "mjs"],
                    "swift": ["swift"], "lua": ["lua"]]
-        guard let allowed = languageFilter.flatMap({ map[$0.lowercased()] }) else { return files }
-        return files.filter { $0.isDirectory || allowed.contains($0.fileExtension.lowercased()) }
+        return map[language.lowercased()] ?? []
     }
 
     private let fileManager = FileManager.default

@@ -7,6 +7,7 @@ import types
 frames = []
 sys.modules["_atharv"] = types.SimpleNamespace(gfx=lambda s: frames.append(json.loads(s)), event=lambda: None, reset_events=lambda: None)
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "ATHARVCode", "Resources", "app"))
+sys.dont_write_bytecode = True
 import brace3d as b3
 
 # Closed shapes are wound outwards: seen head-on, a cube shows one face.

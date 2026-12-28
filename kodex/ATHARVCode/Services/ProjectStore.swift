@@ -11,6 +11,16 @@ final class ProjectStore: ObservableObject {
     @Published var selectedFile: URL?
     @Published var fileContents: [String: String] = [:]
     @Published var status = "Ready"
+    /// Language picked by the user; nil shows every file.
+    @Published var languageFilter: String?
+
+    var visibleFiles: [ProjectFile] {
+        let map = ["python": ["py", "pyw"], "c": ["c", "h"], "c++": ["cpp", "cc", "cxx", "hpp", "h"], "java": ["java"],
+                   "sql": ["sql", "db", "sqlite", "sqlite3"], "html": ["html", "htm", "css"], "javascript": ["js", "mjs"],
+                   "swift": ["swift"], "lua": ["lua"]]
+        guard let allowed = languageFilter.flatMap({ map[$0.lowercased()] }) else { return files }
+        return files.filter { $0.isDirectory || allowed.contains($0.fileExtension.lowercased()) }
+    }
 
     private let fileManager = FileManager.default
     private var pendingSaves: [String: DispatchWorkItem] = [:]
@@ -352,6 +362,7 @@ final class ProjectStore: ObservableObject {
             return
         }
 
+        languageFilter = language
         let url = currentDirectoryURL.appendingPathComponent(fileName)
         if fileManager.fileExists(atPath: url.path) {
             open(url)

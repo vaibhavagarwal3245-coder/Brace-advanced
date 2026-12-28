@@ -156,6 +156,7 @@ struct ContentView: View {
         case .files:
             showPreview = false
             columnVisibility = .all
+            store.languageFilter = nil
             store.navigateToProjectRoot()
         case .settings:
             showSettings = true
@@ -189,8 +190,15 @@ struct ContentView: View {
                 Button { store.refreshFiles() } label: { Image(systemName: "arrow.clockwise") }
             }.padding(.horizontal, 12).padding(.bottom, 10)
             Divider()
+            if let language = store.languageFilter {
+                HStack {
+                    Text("\(language) files only").font(.caption.bold())
+                    Spacer()
+                    Button("All files") { store.languageFilter = nil }.font(.caption)
+                }.padding(.horizontal, 12).padding(.vertical, 8)
+            }
             List {
-                ForEach(store.files) { file in
+                ForEach(store.visibleFiles) { file in
                     fileRow(file)
                 }
             }
@@ -332,8 +340,16 @@ struct ContentView: View {
                     Text(url.path.replacingOccurrences(of: store.projectURL.path + "/", with: ""))
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
+                    Button { showSearch.toggle() } label: { Label("Find & Replace", systemImage: "magnifyingglass") }.font(.caption)
                     Text(url.pathExtension.uppercased()).font(.caption2.bold()).foregroundStyle(Self.accent)
                 }.padding(.horizontal, 14).padding(.vertical, 7)
+                if let issue = CodeCheck.first(in: store.content(for: url), ext: url.pathExtension.lowercased()) {
+                    Button { editor.show(issue.range) } label: {
+                        Label("Line \(issue.line): \(issue.message)", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .foregroundStyle(.red).padding(.horizontal, 14).padding(.bottom, 6)
+                }
                 if Self.treeSitterExtensions.contains(url.pathExtension.lowercased()) {
                     TreeSitterCodeEditorView(text: Binding(
                         get: { store.content(for: url) },
@@ -726,4 +742,55 @@ struct PythonPackage: Identifiable {
     let name: String
     let version: String
     var id: String { name }
+}
+
+/// Quick as-you-type check: brackets, unterminated strings and Python's missing colon.
+enum CodeCheck {
+    struct Issue { let line: Int; let message: String; let range: NSRange }
+
+    static func first(in text: String, ext: String) -> Issue? {
+        let python = ext == "py"
+        guard python || ["c", "h", "cpp", "cc", "hpp", "java", "js"].contains(ext) else { return nil }
+        let pairs: [Character: Character] = [")": "(", "]": "[", "}": "{"]
+        var stack: [(Character, Int, Int)] = []
+        var block: String?
+        var offset = 0
+        for (number, line) in text.components(separatedBy: "\n").enumerated() {
+            let chars = Array(line)
+            let depthAtStart = stack.count
+            var i = 0, position = offset
+            var quote: Character?
+            func issue(_ message: String, _ at: Int) -> Issue { Issue(line: number + 1, message: message, range: NSRange(location: at, length: 1)) }
+            while i < chars.count {
+                let ch = chars[i]
+                let rest = String(chars[i..<min(i + 3, chars.count)])
+                var step = 1
+                if let end = block {
+                    if rest.hasPrefix(end) { block = nil; step = end.count }
+                } else if let q = quote {
+                    if ch == "\\" { step = 2 } else if ch == q { quote = nil }
+                } else if python && (rest == "\"\"\"" || rest == "\u{27}\u{27}\u{27}") { block = rest; step = 3 }
+                else if !python && rest.hasPrefix("/*") { block = "*/"; step = 2 }
+                else if (python && ch == "#") || (!python && rest.hasPrefix("//")) { break }
+                else if ch == "\"" || ch == "'" || (ext == "js" && ch == "`") { quote = ch }
+                else if "([{".contains(ch) { stack.append((ch, number + 1, position)) }
+                else if let open = pairs[ch] {
+                    if stack.last?.0 != open { return issue("unexpected \(ch)", position) }
+                    stack.removeLast()
+                }
+                for k in i..<min(i + step, chars.count) { position += chars[k].utf16.count }
+                i += step
+            }
+            if quote != nil && quote != "`" && !line.hasSuffix("\\") { return issue("string is not closed", offset) }
+            let code = line.trimmingCharacters(in: .whitespaces)
+            let first = code.prefix { $0.isLetter }
+            if python && depthAtStart == 0 && stack.isEmpty && block == nil && !code.contains(":") && !code.hasSuffix("\\")
+                && ["if", "for", "while", "def", "class", "elif", "else", "try", "except", "finally", "with"].contains(String(first)) {
+                return issue("missing : after \(first)", offset)
+            }
+            offset += line.utf16.count + 1
+        }
+        if let open = stack.last { return Issue(line: open.1, message: "\(open.0) is never closed", range: NSRange(location: open.2, length: 1)) }
+        return nil
+    }
 }

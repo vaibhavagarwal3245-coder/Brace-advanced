@@ -218,6 +218,28 @@ final class ProjectStore: ObservableObject {
         if !openFiles.contains(url) { openFiles.append(url) }
         selectedFile = url
         status = "Opened \(url.lastPathComponent)"
+        rememberRecent(url)
+    }
+
+    private static let recentKey = "brace.recentFiles"
+
+    private func rememberRecent(_ url: URL) {
+        let root = projectURL.standardizedFileURL.path + "/"
+        let path = url.standardizedFileURL.path
+        guard path.hasPrefix(root) else { return }
+        let relative = String(path.dropFirst(root.count))
+        var list = UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? []
+        list.removeAll { $0 == relative }
+        list.insert(relative, at: 0)
+        UserDefaults.standard.set(Array(list.prefix(8)), forKey: Self.recentKey)
+    }
+
+    /// Recently opened files that still exist, newest first. Paths are relative to the project.
+    var recentFiles: [(name: String, url: URL)] {
+        (UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? []).compactMap { relative in
+            let url = projectURL.appendingPathComponent(relative)
+            return FileManager.default.fileExists(atPath: url.path) ? (relative, url) : nil
+        }
     }
 
     func content(for url: URL) -> String {
@@ -310,6 +332,21 @@ final class ProjectStore: ObservableObject {
         case "java":
             fileName = "Main.java"
             starter = "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello from Kodex!\");\n    }\n}\n"
+        case "sql":
+            fileName = "query.sql"
+            starter = "-- SQL notes. Type statements into the terminal below.\n"
+        case "html":
+            fileName = "index.html"
+            starter = "<!doctype html>\n<meta name=\"viewport\" content=\"width=device-width\">\n<h1>Hello from Brace</h1>\n"
+        case "javascript":
+            fileName = "main.js"
+            starter = "// Runs in Preview when index.html includes <script src=\"main.js\"></script>\nconsole.log(\"Hello from Brace\");\n"
+        case "swift":
+            fileName = "main.swift"
+            starter = "// Editing only: Brace has no Swift compiler.\nprint(\"Hello from Swift\")\n"
+        case "lua":
+            fileName = "main.lua"
+            starter = "-- Editing only: Brace has no Lua interpreter.\nprint(\"Hello from Lua\")\n"
         default:
             status = "Unknown language"
             return

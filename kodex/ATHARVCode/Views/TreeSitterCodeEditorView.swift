@@ -20,6 +20,7 @@ import TreeSitterJSONRunestone
 struct TreeSitterCodeEditorView: UIViewRepresentable {
     @Binding var text: String
     let fileExtension: String
+    let controller: EditorController
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -40,11 +41,13 @@ struct TreeSitterCodeEditorView: UIViewRepresentable {
         view.selectionBarColor = BraceParserTheme.accent
         view.selectionHighlightColor = BraceParserTheme.selection
         view.setState(makeState(for: text, extension: fileExtension))
+        attach(view, context.coordinator)
         return view
     }
 
     func updateUIView(_ view: Runestone.TextView, context: Context) {
         context.coordinator.parent = self
+        attach(view, context.coordinator)
         guard view.text != text else { return }
         let oldSelection = view.selectedRange
         view.setState(makeState(for: text, extension: fileExtension))
@@ -52,6 +55,12 @@ struct TreeSitterCodeEditorView: UIViewRepresentable {
         let location = min(oldSelection.location, utf16Length)
         let length = min(oldSelection.length, max(0, utf16Length - location))
         view.selectedRange = NSRange(location: location, length: length)
+    }
+
+    private func attach(_ view: Runestone.TextView, _ coordinator: Coordinator) {
+        controller.attach(view) { [weak view, weak coordinator] in
+            if let view { coordinator?.textViewDidChange(view) }
+        }
     }
 
     private func makeState(for source: String, extension ext: String) -> TextViewState {

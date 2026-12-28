@@ -15,7 +15,8 @@ struct ContentView: View {
     @State private var showAbout = false
     @State private var showSettings = false
     @ObservedObject private var display = BraceDisplayModel.shared
-    @State private var searchText = ""
+    @StateObject private var editor = EditorController()
+    @EnvironmentObject private var router: AppRouter
     @State private var showSearch = false
     @State private var terminalVisible = true
     @State private var inputLine = ""
@@ -145,6 +146,20 @@ struct ContentView: View {
         .sheet(isPresented: $showAbout) { aboutSheet }
         .sheet(isPresented: $showSettings) { settingsSheet }
         .sheet(isPresented: $display.isPresented) { BraceDisplayView() }
+        .onChange(of: router.request) { request in handle(request) }
+    }
+
+    private func handle(_ request: AppRouter.Request?) {
+        guard let request else { return }
+        router.request = nil
+        switch request {
+        case .files:
+            showPreview = false
+            columnVisibility = .all
+            store.navigateToProjectRoot()
+        case .settings:
+            showSettings = true
+        }
     }
 
     private var sidebar: some View {
@@ -223,6 +238,8 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
+            Button { router.go(.launcher) } label: { Image(systemName: "square.grid.2x2.fill") }
+                .accessibilityLabel("Open launcher")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
                     ForEach(store.openFiles, id: \.path) { url in
@@ -253,7 +270,8 @@ struct ContentView: View {
             } label: {
                 Label("Languages", systemImage: "chevron.left.forwardslash.chevron.right").labelStyle(.iconOnly)
             }.help("Create or open Python, C, C++ and Java source files")
-            Button { showSearch.toggle() } label: { Image(systemName: "magnifyingglass") }.help("Search in file")
+            Button { showSearch.toggle() } label: { Image(systemName: "magnifyingglass") }.help("Find and replace").keyboardShortcut("f", modifiers: .command)
+                .accessibilityLabel("Find and replace")
             Button { store.saveAll() } label: { Image(systemName: "square.and.arrow.down") }.help("Save all")
             if execution.isRunning {
                 Button { execution.stop() } label: {
@@ -305,15 +323,9 @@ struct ContentView: View {
 
     private var editorArea: some View {
         VStack(spacing: 0) {
-            if showSearch {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Find text in current file", text: $searchText)
-                    if !searchText.isEmpty {
-                        Text(searchMatches).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Button { showSearch = false; searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
-                }.padding(9).background(.white.opacity(0.05))
+            if showSearch, let url = store.selectedFile {
+                FindReplaceView(editor: editor, text: store.content(for: url)) { showSearch = false }
+                    .id(url)
             }
             if let url = store.selectedFile {
                 HStack {
@@ -326,12 +338,12 @@ struct ContentView: View {
                     TreeSitterCodeEditorView(text: Binding(
                         get: { store.content(for: url) },
                         set: { store.update($0, for: url) }
-                    ), fileExtension: url.pathExtension)
+                    ), fileExtension: url.pathExtension, controller: editor)
                 } else {
                     CodeEditorView(text: Binding(
                         get: { store.content(for: url) },
                         set: { store.update($0, for: url) }
-                    ), fileExtension: url.pathExtension)
+                    ), fileExtension: url.pathExtension, controller: editor)
                 }
             } else {
                 VStack(spacing: 10) {
@@ -366,12 +378,6 @@ struct ContentView: View {
             // Python, C and C++ run on the real embedded engines; anything else reports clearly.
             execution.run(file: url, projectURL: store.projectURL, console: console)
         }
-    }
-
-    private var searchMatches: String {
-        guard let url = store.selectedFile, !searchText.isEmpty else { return "" }
-        let count = store.content(for: url).components(separatedBy: searchText).count - 1
-        return "\(max(0, count)) matches"
     }
 
     /// Terminal below the editor (fixed height range).
@@ -555,6 +561,9 @@ struct ContentView: View {
                     Text("The Stage 1 build uses a fixed dark theme. Additional themes are planned.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section("Introduction") {
+                    Button("Replay introduction") { showSettings = false; router.go(.intro) }
+                }
                 Section("Workspace") {
                     LabeledContent("Project", value: store.projectURL.lastPathComponent)
                     LabeledContent("Storage", value: "On this iPad")
@@ -573,7 +582,7 @@ struct ContentView: View {
                         Text("-O1 (default)").tag("-O1")
                         Text("-O2 (fastest programs)").tag("-O2")
                     }
-                    Text("Programs run on an interpreter, so they are slower than native apps. C++ exceptions and threads are not supported by this WebAssembly toolchain.")
+                    Text("Programs run on an interpreter, so they are slower than native apps. C++ exceptions and threads each work, but not yet together in one program.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("C / C++ packages") {

@@ -18,6 +18,7 @@ private enum VSCodeTheme {
 struct CodeEditorView: UIViewRepresentable {
     @Binding var text: String
     var fileExtension: String
+    let controller: EditorController
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -41,11 +42,13 @@ struct CodeEditorView: UIViewRepresentable {
         textView.layoutManager.allowsNonContiguousLayout = false
         textView.text = text
         context.coordinator.applyHighlighting(to: textView, force: true)
+        attach(textView, context.coordinator)
         return textView
     }
 
     func updateUIView(_ textView: UITextView, context: Context) {
         context.coordinator.parent = self
+        attach(textView, context.coordinator)
         if textView.text != text {
             let oldSelection = textView.selectedRange
             textView.text = text
@@ -55,6 +58,12 @@ struct CodeEditorView: UIViewRepresentable {
             context.coordinator.applyHighlighting(to: textView, force: true)
         } else if context.coordinator.lastExtension != fileExtension {
             context.coordinator.applyHighlighting(to: textView, force: true)
+        }
+    }
+
+    private func attach(_ textView: UITextView, _ coordinator: Coordinator) {
+        controller.attach(textView) { [weak textView, weak coordinator] in
+            if let textView { coordinator?.textViewDidChange(textView) }
         }
     }
 

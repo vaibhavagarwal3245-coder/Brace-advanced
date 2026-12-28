@@ -1,11 +1,14 @@
 """Phase 8: Comprehensive CPython 3.14 Tests"""
 import os, sys, json, math, random, datetime, time, pathlib, csv, re, collections, itertools, functools, statistics, decimal, fractions, hashlib, sqlite3
 
+failures = []
+
 def make_assertion(title, condition):
     if condition:
         print(f"PASS: {title}")
     else:
         print(f"FAIL: {title}")
+        failures.append(title)
 
 # 1. Python Version
 make_assertion("Python 3.14+", sys.version_info >= (3, 14))
@@ -84,3 +87,5 @@ import sqlite3; db = sqlite3.connect(":memory:"); db.close()
 make_assertion("sqlite3 in-memory", True)
 
 print("\n=== Phase 8 Comprehensive Tests Complete ===")
+if failures:
+    sys.exit(f"{len(failures)} assertion(s) failed: {failures}")

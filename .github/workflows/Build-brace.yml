@@ -103,17 +103,22 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -f scripts/verify_project.py ]; then
-            python3 scripts/verify_project.py
-          else
-            echo "INFO: No project validator found."
-          fi
+          python3 kodex/scripts/verify_project.py
 
-          if [ -f scripts/verify_deps.sh ]; then
-            bash scripts/verify_deps.sh
-          else
-            echo "INFO: No dependency validator found."
-          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # Host CPython, not the interpreter embedded in the iOS app.
+      - name: Python tests
+        run: |
+          set -euo pipefail
+          cd kodex
+          for test in tests/phase8/test_*.py; do
+            echo "== $test"
+            python3 "$test"
+          done
+          python3 tests/test_python_bridge.py
 
   # ==========================================
   # C/C++ RUNTIME TESTS (Linux, real WAMR; not a substitute for testing on an iPad)
@@ -192,6 +197,12 @@ jobs:
 
           echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
           echo "Found: $PROJECT"
+
+      - name: Find and replace logic tests
+        run: |
+          set -euo pipefail
+          swiftc -o "$RUNNER_TEMP/textsearch" kodex/ATHARVCode/Models/TextSearch.swift kodex/tests/swift/main.swift
+          "$RUNNER_TEMP/textsearch"
 
       - name: Prepare Python dependency
         shell: bash

@@ -1,9 +1,9 @@
 """Phase 8: File Operations Tests"""
-import os, json
+import os, json, tempfile
 
 def test_file_creation():
     """Test creating Python files"""
-    test_file = "/tmp/test_phase8.py"
+    test_file = os.path.join(tempfile.mkdtemp(), "test_phase8.py")
     with open(test_file, 'w') as f:
         f.write("# test file\nprint('hello')\n")
     assert os.path.exists(test_file)
@@ -12,8 +12,7 @@ def test_file_creation():
 
 def test_persistence():
     """Test persistent project files"""
-    project_dir = "/tmp/phase8_project"
-    os.makedirs(project_dir, exist_ok=True)
+    project_dir = tempfile.mkdtemp()
     data = {"key": "value", "number": 42}
     with open(os.path.join(project_dir, "data.json"), 'w') as f:
         json.dump(data, f)
@@ -31,3 +30,8 @@ def test_json_operations():
     deserialized = json.loads(serialized)
     assert deserialized == data
     print("PASS: JSON operations")
+
+if __name__ == "__main__":
+    test_file_creation()
+    test_persistence()
+    test_json_operations()

@@ -1,476 +1,163 @@
-// Intro Animation View - Cinematic Opening with Real-Time Particle System
-// Features a robust particle system that runs continuously
-
 import SwiftUI
-import CoreGraphics
 
-// MARK: - Particle Structure with Physics
-struct Particle: Identifiable, Hashable {
-    let id: UUID
-    var position: CGPoint
-    var velocity: CGPoint
-    var acceleration: CGPoint
-    var size: CGFloat
-    var color: Color
-    var life: CGFloat = 1.0
-    var maxLife: CGFloat = 1.0
-    var friction: CGFloat = 0.99
-    var spin: CGFloat = 0
-    var spinRate: CGFloat = 0
-}
-
-// MARK: - Particle System Manager
-@MainActor
-@Observable
-class ParticleSystem {
-    var particles: [Particle] = []
-    var emitterPosition: CGPoint = .zero
-    var emitterVelocity: CGPoint = .zero
-    var emissionRate: CGFloat = 10
-    var gravity: CGPoint = CGPoint(x: 0, y: 0.5)
-    var wind: CGPoint = .zero
-    var time: CGFloat = 0
-
-    init() {
-        // Initialize with a burst of particles
-        for _ in 0..<150 {
-            addParticle(at: .zero, velocity: .random(in: -5...5))
-        }
-    }
-
-    mutating func addParticle(at position: CGPoint, velocity: CGPoint) {
-        let particle = Particle(
-            id: UUID(),
-            position: position,
-            velocity: velocity,
-            acceleration: .zero,
-            size: CGFloat.random(in: 2...8),
-            color: [cyanAccent, violetAccent, magentaAccent, .white].randomElement()!
-        )
-        particle.maxLife = CGFloat.random(in: 1.5...3.5)
-        particle.life = particle.maxLife
-        particles.append(particle)
-    }
-
-    mutating func update(delta: CGFloat) {
-        time += delta
-
-        // Update all particles
-        for i in particles.indices.reversed() {
-            var particle = particles[i]
-
-            // Apply physics
-            particle.position.x += particle.velocity.x
-            particle.position.y += particle.velocity.y
-            particle.velocity.x += gravity.x + wind.x
-            particle.velocity.y += gravity.y + wind.y
-            particle.velocity.x *= friction
-            particle.velocity.y *= friction
-            particle.spin += spinRate
-            particle.life -= delta / maxLife
-
-            // Apply emission
-            particle.position.x += emitterVelocity.x
-            particle.position.y += emitterVelocity.y
-
-            // Remove dead particles
-            if particle.life <= 0 || particle.position.y > UIScreen.main.bounds.height + 200 {
-                particles.remove(at: i)
-            }
-        }
-
-        // Emit new particles
-        emissionRate -= delta * 0.01
-        if emissionRate <= 0 {
-            addParticle(at: emitterPosition, velocity: emitterVelocity)
-            emissionRate = 10
-        }
-    }
-}
-
-// MARK: - Intro Animation View
+/// Three scenes: symbols drifting in space, converging into braces, then the Brace logo.
 struct IntroAnimationView: View {
-    // Animation state
-    @State private var currentState: IntroState = .initial
-    @State private var progress: CGFloat = 0.0
-    @State private var showingLauncher = false
+    let onFinish: () -> Void
 
-    // Particle system - observed for SwiftUI updates
-    @State private var particleSystem = ParticleSystem()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date()
 
-    // Logo animation
-    @State var logoScale: CGFloat = 0.5
-    @State var logoOpacity: Double = 0.0
-    @State var taglineOpacity: Double = 0.0
+    private static let duration = 7.4
+    private static let symbols = ["{", "}", "</>", ";", "( )", "=>", "#", "++", "[ ]", "&&", "def", "int", "::", "!="]
 
-    // Color animation
-    @State var gradientProgress: Double = 0.0
-
-    // Environment
-    @Environment(\.dismiss) var dismiss
-    @EnvironmentObject var store: ProjectStore
-    @EnvironmentObject var console: ConsoleModel
-
-    // Body
     var body: some View {
-        ZStack {
-            // REAL-TIME PARTICLE SYSTEM
-            ParticleSystemView(system: particleSystem)
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+            let t = reduceMotion ? Self.duration : timeline.date.timeIntervalSince(start)
+            ZStack {
+                Canvas { context, size in draw(&context, size: size, t: t) }
+                    .accessibilityHidden(true)
+                logo(t: t)
+            }
+        }
+        .ignoresSafeArea()
+        .overlay(alignment: .bottomTrailing) {
+            Button("Skip intro", action: onFinish)
+                .font(.system(.body, design: .rounded).weight(.semibold))
+                .padding(.horizontal, 20).padding(.vertical, 11)
+                .background(.white.opacity(0.10), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.25)))
+                .foregroundStyle(.white)
+                .padding(28)
+        }
+        .task {
+            start = Date()
+            let seconds = reduceMotion ? 1.8 : Self.duration
+            do { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) } catch { return }
+            onFinish()
+        }
+    }
 
-            // Scene transitions based on state
-            VStack(spacing: 40) {
-                switch currentState {
-                case .initial:
-                    // Scene 1: Entering digital space
-                    ZStack {
-                        ForEach(particleSystem.particles.prefix(80)) { particle in
-                            Circle()
-                                .fill(particle.color.opacity(particle.life))
-                                .frame(size: particle.size)
-                                .position(particle.position)
-                                .onAppear {
-                                    withAnimation(.interpolatingSpring(stiffness: 80, damping: 0.3)) {
-                                        particle.position = CGPoint(
-                                            x: CGFloat.random(in: -100...300),
-                                            y: CGFloat.random(in: -100...300)
-                                        )
-                                        particle.velocity = CGPoint(
-                                            x: CGFloat.random(in: -10...10),
-                                            y: CGFloat.random(in: -10...10)
-                                        )
-                                    }
-                        }
+    private func logo(t: Double) -> some View {
+        let reveal = ease((t - 4.8) / 1.0)
+        let tag = ease((t - 5.5) / 0.8)
+        return VStack(spacing: 14) {
+            Text("brace")
+                .font(.system(size: 84, weight: .black, design: .rounded))
+                .foregroundStyle(BraceStyle.glow)
+                .overlay {
+                    // A band of light passes across the letters once.
+                    GeometryReader { geo in
+                        LinearGradient(colors: [.clear, .white.opacity(0.9), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: geo.size.width * 0.35)
+                            .offset(x: -geo.size.width * 0.4 + geo.size.width * 1.5 * ease((t - 5.3) / 1.3))
                     }
-
-                    Text("BRACE")
-                        .font(.system(size: 60, weight: .black, design: .rounded))
-                        .foregroundStyle(cyanAccent)
-                        .offset(y: -150)
-                case .bracesForming:
-                    BraceFormationView(particleSystem: particleSystem)
-
-                case .explosion:
-                    SceneExplosion(particleSystem: particleSystem)
-
-                case .logoReveal:
-                    LogoRevealView(
-                        logoScale: $logoScale,
-                        logoOpacity: $logoOpacity,
-                        taglineOpacity: $taglineOpacity
-                    )
-
-                case .transition:
-                    LaunchTransitionView()
-                        .transition(.opacity.combined(with: .scale))
+                    .mask(Text("brace").font(.system(size: 84, weight: .black, design: .rounded)))
                 }
-            }
-
-            // Bottom control bar
-            VStack(spacing: 30) {
-                Text("initializing \(Int(progress * 100))%")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-
-                HStack {
-                    Spacer()
-                    Button("skip intro") {
-                        UserDefaults.standard.set(true, forKey: "hasViewedIntro")
-                        dismiss()
-                    }
-                    .font(.system(size: 14, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .frame(maxWidth: .max, maxHeight: .max)
-        .background(
-            AnimatedBackgroundView(
-                progress: $progress,
-                particleSystem: particleSystem
-            )
-        )
-        .onAppear {
-            startIntroSequence()
-        }
-        .onReceive(Timer.publish(every: 1/60, in: .main, repeats: true).autoclosure { _ in
-            // REAL-TIME PARTICLE UPDATE - 60 FPS
-            particleSystem.update(delta: 1/60)
-            // Animate state transitions
-            updateAnimationState()
-        })
-    }
-}
-
-// MARK: - Particle System View
-struct ParticleSystemView: View {
-    @ObservedObject var system: ParticleSystem
-
-    var body: some View {
-        ZStack {
-            // All particles
-            ForEach(particleSystem.particles) { particle in
-                Circle()
-                    .fill(particle.color.opacity(particle.life))
-                    .frame(size: particle.size)
-                    .position(particle.position)
-                    .rotationEffect(.degrees(particle.spin))
-                    .onAppear {
-                        // Initialize spin randomness
-                        particle.spin = CGFloat.random(in: 0...360)
-                        particle.spinRate = CGFloat.random(in: -2...2)
-                    }
-                    .onDisappear {
-                        // Ensure cleanup
-                    }
-            }
-        }
-    }
-}
-
-// MARK: - Scene Views
-
-// Scene 1: Entering digital space
-struct SceneInitial: View {
-    @ObservedObject var particleSystem: ParticleSystem
-    var body: some View {
-        ZStack {
-            ForEach(particleSystem.particles.prefix(80)) { particle in
-                Circle()
-                    .fill(particle.color.opacity(particle.life))
-                    .frame(size: particle.size)
-                    .position(particle.position)
-                    .onAppear {
-                        withAnimation(.interpolatingSpring(stiffness: 80, damping: 0.3)) {
-                            particle.position = CGPoint(
-                                x: CGFloat.random(in: -100...300),
-                                y: CGFloat.random(in: -100...300)
-                            )
-                            particle.velocity = CGPoint(
-                                x: CGFloat.random(in: -10...10),
-                                y: CGFloat.random(in: -10...10)
-                            )
-                        }
-                    }
-            }
-
-            Text("BRACE")
-                .font(.system(size: 60, weight: .black, design: .rounded))
-                .foregroundStyle(cyanAccent)
-                .offset(y: -150)
-        }
-    }
-
-// Scene 2: Braces formation
-struct SceneBraces: View {
-    @ObservedObject var particleSystem: ParticleSystem
-    var body: some View {
-        ZStack {
-            // Forming braces from particles
-            // Group particles into left and right brace shapes
-            // Use convex hull or custom path drawing
-
-            // Simplified: Show brace formation with particle clusters
-            ParticleCluster(
-                particles: particleSystem.particles.prefix(60),
-                shape: .leftBrace,
-                color: violetAccent
-            )
-
-            ParticleCluster(
-                particles: particleSystem.particles.prefix(60).dropFirst(60),
-                shape: .rightBrace,
-                color: magentaAccent
-            )
-        }
-    }
-}
-
-// Scene 3: Explosion
-struct SceneExplosion: View {
-    @ObservedObject var particleSystem: ParticleSystem
-    var body: some View {
-        ForEach(particleSystem.particles.prefix(150)) { particle in
-            Circle()
-                .fill(particle.color.opacity(particle.life))
-                .frame(size: particle.size * 2)
-                .position(particle.position)
-                .transition(.scale)
-        }
-    }
-}
-
-// Scene 4: Logo Reveal
-struct LogoRevealView: View {
-    @Binding var logoScale: CGFloat
-    @Binding var taglineOpacity: Double
-    @Binding var logoOpacity: Double
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Text("BRACE")
-                .font(.system(size: 80, weight: .black, design: .rounded))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [cyanAccent, violetAccent, magentaAccent],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .mask(Text("BRACE").font(.system(size: 80, weight: .black, design: .rounded)))
-                .scaleEffect(logoScale)
-                .opacity(logoOpacity)
-
+                .shadow(color: BraceStyle.violet.opacity(0.8), radius: 24)
+                .scaleEffect(0.7 + 0.3 * reveal)
+                .opacity(reveal)
             Text("Write it. Run it. Offline.")
-                .font(.system(size: 24, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
-                .opacity(taglineOpacity)
+                .font(.system(.title3, design: .rounded).weight(.medium))
+                .foregroundStyle(.white.opacity(0.88))
+                .opacity(tag)
+                .offset(y: 14 * (1 - tag))
         }
-        .padding(30)
-        .background(cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .shadow(color: violetAccent.opacity(0.3), radius: 20, x: 0, y: 10)
-    }
-}
-
-// Scene 4: Transition
-struct LaunchTransitionView: View {
-    var body: some View {
-        LaunchView()
-    }
-}
-
-// MARK: - Supporting Views
-
-// Particle cluster assembler
-struct ParticleCluster: View {
-    let particles: [Particle]
-    let shape: ShapeType
-    let color: Color
-
-    var body: some View {
-        // Group particles into shape using convex hull or custom path
-        // Simplified: shows clustered particles with color
-        ForEach(particles.prefix(40)) { particle in
-            Circle()
-                .fill(color.opacity(particle.life))
-                .frame(size: particle.size)
-                .position(particle.position)
-        }
+        .accessibilityElement(children: .combine)
     }
 
-    enum ShapeType {
-        case leftBrace, rightBrace, circle, square
-    }
-}
+    private func draw(_ context: inout GraphicsContext, size: CGSize, t: Double) {
+        SpaceRenderer.draw(&context, size: size, time: t)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let unit = min(size.width, size.height)
+        let gather = ease((t - 2.4) / 2.0)
+        let morph = ease((t - 4.6) / 0.9)
 
-// MARK: - Intro State Manager
-extension IntroAnimationView {
-    mutating func startIntroSequence() {
-        // Schedule state transitions with delays
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            withAnimation(.easeInOut(duration: 2.0)) {
-                self.currentState = .bracesForming
+        // Scene 2: tilted rings turning around the meeting point.
+        let ringStrength = ease((t - 2.9) / 1.0)
+        if ringStrength > 0 {
+            for i in 0..<3 {
+                var ring = context
+                ring.translateBy(x: center.x, y: center.y)
+                ring.rotate(by: .radians(t * (0.5 + Double(i) * 0.25) * (i == 1 ? -1 : 1)))
+                let r = unit * (0.30 + Double(i) * 0.06) * (1.4 - 0.4 * ringStrength)
+                let rect = CGRect(x: -r, y: -r * 0.42, width: r * 2, height: r * 0.84)
+                ring.stroke(Path(ellipseIn: rect), with: .linearGradient(
+                    Gradient(colors: [BraceStyle.cyan.opacity(0.8 * ringStrength), .clear, BraceStyle.pink.opacity(0.6 * ringStrength)]),
+                    startPoint: CGPoint(x: -r, y: 0), endPoint: CGPoint(x: r, y: 0)), lineWidth: 1.5)
             }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-            withAnimation(.easeInOut(duration: 1.5)) {
-                self.currentState = .explosion
+        // Symbols float (scene 1), then fly into the two brace outlines with light trails (scene 2).
+        let resolved = Self.symbols.map {
+            context.resolve(Text($0).font(.system(size: 26, weight: .bold, design: .monospaced)).foregroundColor(BraceStyle.cyan))
+        }
+        let count = 64
+        for i in 0..<count {
+            let seed = Double(i) + 1
+            let depth = 0.5 + SpaceRenderer.unit(seed * 3)
+            let home = CGPoint(
+                x: SpaceRenderer.unit(seed * 5) * size.width + sin(t * depth * 0.6 + seed) * 30 * depth,
+                y: SpaceRenderer.unit(seed * 11) * size.height + cos(t * depth * 0.5 + seed) * 26 * depth)
+            let target = bracePoint(index: i, count: count, center: center, height: unit * 0.46)
+            func position(_ p: Double) -> CGPoint {
+                let swirl = sin(p * .pi) * unit * 0.16
+                return CGPoint(x: home.x + (target.x - home.x) * p + cos(seed) * swirl,
+                               y: home.y + (target.y - home.y) * p + sin(seed) * swirl)
             }
+            let now = position(gather)
+            let alpha = (0.35 + 0.45 * (depth - 0.5)) * (1 - morph) * ease(t / 0.8)
+            if gather > 0.02 && gather < 0.98 {
+                var trail = Path()
+                trail.move(to: position(max(0, gather - 0.12)))
+                trail.addLine(to: now)
+                context.stroke(trail, with: .color(BraceStyle.violet.opacity(0.6 * alpha)), lineWidth: 2 * depth)
+            }
+            var symbol = context
+            symbol.opacity = alpha
+            symbol.translateBy(x: now.x, y: now.y)
+            symbol.scaleBy(x: depth * (1 - 0.45 * gather), y: depth * (1 - 0.45 * gather))
+            symbol.draw(resolved[i % resolved.count], at: .zero)
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
-            withAnimation(.easeInOut(duration: 2.0)) {
-                self.currentState = .logoReveal
-                // Animate logo in
-                self.logoScale = 1.0
-                self.logoOpacity = 1.0
-                self.taglineOpacity = 1.0
+        // The assembled braces glow, then part to frame the logo (scene 3).
+        let braces = ease((t - 3.9) / 0.8)
+        guard braces > 0 else { return }
+        let spread = unit * 0.20 * morph
+        for (glyph, side) in [("{", -1.0), ("}", 1.0)] {
+            var layer = context
+            layer.opacity = braces
+            layer.addFilter(.shadow(color: BraceStyle.violet, radius: 26))
+            let text = layer.resolve(Text(glyph)
+                .font(.system(size: unit * 0.46, weight: .ultraLight, design: .rounded))
+                .foregroundColor(.white.opacity(1 - 0.35 * morph)))
+            layer.draw(text, at: CGPoint(x: center.x + side * (unit * 0.17 + spread), y: center.y))
+        }
+
+        // A burst of light at the moment of transformation, followed by ripples.
+        for i in 0..<3 {
+            let p = (t - 4.6 - Double(i) * 0.28) / 1.6
+            if p > 0 && p < 1 {
+                let r = unit * 0.75 * p
+                context.stroke(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
+                               with: .color(BraceStyle.cyan.opacity(0.55 * (1 - p))), lineWidth: 2)
             }
         }
     }
 
-    mutating func updateAnimationState() {
-        // Progress-based animation
-        progress = min(progress + 1/60, 1.0)
-
-        // Update particle system time
-        // Handle state transitions based on particle count and progress
-        switch currentState {
-        case .initial:
-            // Particles emerging - already handled in ParticleSystemView
-            break
-
-        case .bracesForming:
-            // Braces formation - particles organizing
-            // Could check particle distribution to decide when to advance
-            if particleSystem.particles.count > 80 {
-                // Enough particles organized, move to next scene
-                // This is a simplified check - real implementation would analyze particle patterns
-            }
-
-        case .explosion:
-            // Explosion complete when particle count stabilizes
-            if particleSystem.particles.count <= 50 {
-                // Few particles left, advance to logo
-                // In a full implementation, would check transition conditions
-            }
-
-        case .logoReveal:
-            // Logo reveal complete when animations finish
-            // Controlled by explicit timing above
-            break
-
-        case .transition:
-            progress = 1.0
-        }
+    /// Point on the outline of "{" (even indices) or "}" (odd indices).
+    private func bracePoint(index: Int, count: Int, center: CGPoint, height: Double) -> CGPoint {
+        let side: Double = index % 2 == 0 ? -1 : 1
+        let p = Double(index / 2) / Double(count / 2 - 1)
+        let y = (p - 0.5) * height
+        let fromMiddle = abs(p - 0.5) * 2
+        let tip = pow(max(0, 1 - fromMiddle * 4), 2) * 0.10
+        let hook = pow(max(0, fromMiddle - 0.75) * 4, 2) * 0.09
+        let x = height * (0.37 + tip - hook)
+        return CGPoint(x: center.x + side * x, y: center.y + y)
     }
-}
 
-// MARK: - Supporting Types
-
-enum IntroState: CGFloat {
-    case initial = 0.0
-    case bracesForming = 0.33
-    case explosion = 0.66
-    case logoReveal = 1.0
-    case transition = 1.1
-}
-
-// Particle lifecycle enum
-enum ParticleState: Int {
-    case active = 0
-    fading = 1
-    expired = 2
-}
-
-// Color palette constants
-let cyanAccent = Color(red: 0.0, green: 1.0, blue: 0.89)
-let violetAccent = Color(red: 0.58, green: 0.0, blue: 1.0)
-let magentaAccent = Color(red: 1.0, green: 0.0, blue: 0.65)
-
-// Color constants for UI
-let cardBackground = Color(red: 0.07, green: 0.04, blue: 0.1, opacity: 0.85)
-let cardShadow = Color.black.opacity(0.4)
-
-// Shape types for particle clustering
-enum ShapeType {
-    case leftBrace, rightBrace, circle, square
-}
-
-// Helper extension for Path drawing (SwiftUI extension)
-extension Path {
-    mutating func addCurve(to end: CGPoint, control1: CGPoint, control2: CGPoint) {
-        // SwiftUI Path curve addition
-        self.addQuadCurve(to: end, control: control1)
-    }
-}
-
-// MARK: - Preview
-struct IntroAnimationView_Previews: PreviewProvider {
-    static var previews: some View {
-        IntroAnimationView()
-            .environmentObject(ProjectStore())
-            .environmentObject(ConsoleModel())
+    private func ease(_ x: Double) -> Double {
+        let c = min(max(x, 0), 1)
+        return c * c * (3 - 2 * c)
     }
 }

@@ -624,9 +624,16 @@ struct ContentView: View {
             }
             .task { await refreshPackages() }
             .fileImporter(isPresented: $showWheelImporter,
-                          allowedContentTypes: [UTType(filenameExtension: "whl") ?? .data, .zip],
+                          allowedContentTypes: [.item],
                           allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { importWheels(urls) }
+                switch result {
+                case .success(let urls):
+                    // Any file can be tapped, so check the extension here.
+                    let wheels = urls.filter { ["whl", "zip"].contains($0.pathExtension.lowercased()) }
+                    if wheels.isEmpty { packageMessage = "Choose a file ending in .whl" } else { importWheels(wheels) }
+                case .failure(let error):
+                    packageMessage = "File picker error: \(error.localizedDescription)"
+                }
             }
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Done") { showSettings = false } } }

@@ -11,7 +11,7 @@ struct IntroAnimationView: View {
     private static let symbols = ["{", "}", "</>", ";", "( )", "=>", "#", "++", "[ ]", "&&", "def", "int", "::", "!="]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
             let t = reduceMotion ? Self.duration : timeline.date.timeIntervalSince(start)
             ZStack {
                 Canvas { context, size in draw(&context, size: size, t: t) }
@@ -104,12 +104,45 @@ struct IntroAnimationView: View {
                             y: (SpaceRenderer.unit(seed * 11) - 0.5) * h * 1.2 * (1 - k)))
         }
 
+        // Slow push-in and sway so the assembly reads as a 3D object.
         var axis = glow
-        axis.rotate(by: .radians(-min(1.1, max(0.55, atan2(h, w)))))
+        let zoom = 0.92 + 0.14 * ease(t / 4.6)
+        axis.scaleBy(x: zoom, y: zoom)
+        axis.rotate(by: .radians(-min(1.1, max(0.55, atan2(h, w))) + 0.07 * sin(t * 0.7)))
         let length = hypot(w, h) * 0.62
-        for layer in Self.layers where layer.p < 0 { ring(axis, layer, t: t, unit: unit, length: length, merge: merge) }
-        core(axis, t: t, unit: unit, merge: merge)
-        for layer in Self.layers where layer.p > 0 { ring(axis, layer, t: t, unit: unit, length: length, merge: merge) }
+
+        func reactor(_ target: GraphicsContext) {
+            var spine = Path()
+            for offset in [-0.05, 0.0, 0.05] {
+                spine.move(to: CGPoint(x: -length * 0.66 * (1 - merge), y: offset * unit))
+                spine.addLine(to: CGPoint(x: length * 0.66 * (1 - merge), y: offset * unit))
+            }
+            target.stroke(spine, with: .color(Self.teal.opacity(0.18)), style: StrokeStyle(lineWidth: 1, dash: [2, 7], dashPhase: t * 30))
+            for layer in Self.layers where layer.p < 0 { ring(target, layer, t: t, unit: unit, length: length, merge: merge) }
+            core(target, t: t, unit: unit, merge: merge)
+            for layer in Self.layers where layer.p > 0 { ring(target, layer, t: t, unit: unit, length: length, merge: merge) }
+        }
+
+        // Bloom pass first, then the sharp detail on top.
+        var bloom = axis
+        bloom.addFilter(.blur(radius: 10))
+        bloom.drawLayer { soft in
+            var light = soft
+            light.blendMode = .plusLighter
+            reactor(light)
+        }
+        reactor(axis)
+
+        // Drifting dust in front of the machine.
+        var dust = Path()
+        for i in 0..<220 {
+            let seed = Double(i) + 500
+            let x = (SpaceRenderer.unit(seed) * w + t * (6 + 20 * SpaceRenderer.unit(seed * 3))).truncatingRemainder(dividingBy: max(w, 1)) - w / 2
+            let y = (SpaceRenderer.unit(seed * 7) - 0.5) * h
+            let d = 0.6 + 1.6 * SpaceRenderer.unit(seed * 11)
+            dust.addEllipse(in: CGRect(x: x, y: y, width: d, height: d))
+        }
+        glow.fill(dust, with: .color(Self.teal.opacity(0.35)))
 
         // Shockwave, then the braces open around the logo.
         let burst = ease((t - 4.8) / 1.1)
@@ -152,6 +185,30 @@ struct IntroAnimationView: View {
             c.stroke(oval(scale), with: .color(color), style: StrokeStyle(lineWidth: width, dash: dash, dashPhase: spin * speed))
         }
 
+        // Thickness: dim slices behind each ring, joined by struts.
+        for slice in 1...4 {
+            var back = c
+            back.translateBy(x: -Double(slice) * unit * 0.007, y: 0)
+            back.stroke(oval(1), with: .color(Self.teal.opacity(0.28 / Double(slice))), lineWidth: 1.5)
+        }
+        var teeth = Path(), struts = Path(), bolts = Path()
+        for i in 0..<72 {
+            let a = Double(i) / 72 * 2 * .pi + spin * 0.25
+            let x = cos(a) * r * 0.45, y = sin(a) * r
+            teeth.move(to: CGPoint(x: x * 1.02, y: y * 1.02))
+            teeth.addLine(to: CGPoint(x: x * (i % 6 == 0 ? 1.17 : 1.07), y: y * (i % 6 == 0 ? 1.17 : 1.07)))
+            if i % 6 == 0 {
+                struts.move(to: CGPoint(x: x, y: y))
+                struts.addLine(to: CGPoint(x: x - unit * 0.028, y: y))
+                bolts.addEllipse(in: CGRect(x: x * 1.2 - 2.5, y: y * 1.2 - 2.5, width: 5, height: 5))
+            }
+        }
+        c.stroke(teeth, with: .color(Self.teal.opacity(0.55)), lineWidth: 1)
+        c.stroke(struts, with: .color(.white.opacity(0.35)), lineWidth: 1)
+        c.stroke(bolts, with: .color(layer.kind == 2 ? Self.orange : Self.teal), lineWidth: 1)
+        dots(1.28, 130, Self.teal.opacity(0.35), -0.1)
+        dots(0.4, 40, Self.orange.opacity(0.8), 0.6)
+
         switch layer.kind {
         case 0:
             line(1, Self.teal.opacity(0.8), 1, [], 0)
@@ -185,12 +242,20 @@ struct IntroAnimationView: View {
         c.fill(Path(ellipseIn: CGRect(x: -r * 2, y: -r * 2, width: r * 4, height: r * 4)),
                with: .radialGradient(Gradient(colors: [Self.orange.opacity(0.35), .clear]), center: .zero, startRadius: 0, endRadius: r * 2))
         var hot = Path(), cool = Path()
-        for i in 0..<800 {
+        for i in 0..<1600 {
             let seed = Double(i) + 1
             let a = SpaceRenderer.unit(seed) * 2 * .pi + t * (0.2 + SpaceRenderer.unit(seed * 3) * 0.5)
             let d = sqrt(SpaceRenderer.unit(seed * 7)) * r * (1 + 0.08 * sin(t * 3 + seed))
             let dot = CGRect(x: cos(a) * d, y: sin(a) * d * 0.85, width: 2, height: 2)
             if i % 5 == 0 { cool.addRect(dot) } else { hot.addRect(dot) }
+        }
+        // Orbiting coils around the core.
+        for i in 0..<7 {
+            var orbit = c
+            orbit.rotate(by: .radians(Double(i) * .pi / 7 + t * 0.6))
+            orbit.stroke(Path(ellipseIn: CGRect(x: -r * 1.25, y: -r * 0.4, width: r * 2.5, height: r * 0.8)),
+                         with: .color((i % 2 == 0 ? Self.orange : Self.teal).opacity(0.45)),
+                         style: StrokeStyle(lineWidth: 1.2, dash: [14, 6, 2, 6], dashPhase: t * 60))
         }
         c.fill(hot, with: .color(Self.orange))
         c.fill(cool, with: .color(Self.teal))

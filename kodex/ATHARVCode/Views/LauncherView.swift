@@ -200,8 +200,8 @@ private struct SolarSystem: UIViewRepresentable {
         // Orbit colour, two surface colours, size, rings and starting angle for each planet.
         let looks: [(orbit: UIColor, base: UIColor, band: UIColor, size: CGFloat, rings: Bool, angle: Float)] = [
             (.cyan, .darkGray, .systemTeal, 0.48, false, -100),
-            (.magenta, .systemPurple, .white, 0.72, true, -25),
-            (.systemOrange, .brown, .systemYellow, 0.70, true, 62),
+            (.magenta, .systemPurple, .white, 0.72, false, -25),
+            (.systemOrange, .brown, .systemYellow, 0.70, false, 62),
             (.systemYellow, .brown, .systemOrange, 0.62, true, 170),
             (.systemPink, .systemRed, .systemPink, 0.78, false, -68),
             (.systemGreen, .systemGreen, .systemYellow, 0.68, true, 68),
@@ -211,7 +211,6 @@ private struct SolarSystem: UIViewRepresentable {
         for (i, item) in LauncherView.planets.enumerated() {
             let look = looks[i]
             let distance = 3.5 + Float(i) * 1.2
-            root.addChildNode(flat(SCNTorus(ringRadius: CGFloat(distance), pipeRadius: 0.022), look.orbit.withAlphaComponent(0.9)))
 
             let pivot = SCNNode()
             pivot.eulerAngles.y = look.angle * .pi / 180
@@ -237,28 +236,6 @@ private struct SolarSystem: UIViewRepresentable {
             root.addChildNode(pivot)
             spin(pivot, 110 + Double(i) * 35)
         }
-        root.addChildNode(flat(SCNTorus(ringRadius: 13.1, pipeRadius: 0.008), UIColor(white: 1, alpha: 0.25)))
-
-        // Asteroid belt between the Python and SQL orbits.
-        let rock = SCNSphere(radius: 0.05)
-        rock.segmentCount = 5
-        rock.firstMaterial?.diffuse.contents = UIColor(red: 0.75, green: 0.55, blue: 0.3, alpha: 1)
-        rock.firstMaterial?.lightingModel = .constant
-        let belt = SCNNode()
-        for i in 0..<650 {
-            let seed = Double(i) + 9
-            let a = Float(SpaceRenderer.unit(seed)) * 2 * .pi
-            let d = 6.2 + Float(SpaceRenderer.unit(seed * 3)) * 0.6
-            let node = SCNNode(geometry: rock)
-            node.position = SCNVector3(cos(a) * d, Float(SpaceRenderer.unit(seed * 5) - 0.5) * 0.25, sin(a) * d)
-            let size = Float(0.4 + SpaceRenderer.unit(seed * 7))
-            node.scale = SCNVector3(size, size, size)
-            belt.addChildNode(node)
-        }
-        let flatBelt = belt.flattenedClone()
-        spin(flatBelt, 150)
-        root.addChildNode(flatBelt)
-
         let star = SCNSphere(radius: 0.07)
         star.segmentCount = 5
         star.firstMaterial?.lightingModel = .constant

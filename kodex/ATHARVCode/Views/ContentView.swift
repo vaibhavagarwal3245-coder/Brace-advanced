@@ -616,6 +616,7 @@ struct ContentView: View {
                             Button(role: .destructive) { removePackage(package.name) } label: { Image(systemName: "trash") }
                         }
                     }
+                    NavigationLink("Browse and install packages") { PyPIBrowser() }
                     Button("Import wheel (.whl)…") { showWheelImporter = true }
                     if !packageMessage.isEmpty { Text(packageMessage).font(.caption) }
                     Text("Only pure-Python wheels can be imported (no native code). Dependencies must be imported one by one.")
@@ -845,5 +846,101 @@ struct LiveBackdrop: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Browse every project name on PyPI and install pure-Python wheels with their dependencies.
+struct PyPIBrowser: View {
+    @State private var names: [String] = []
+    @State private var query = ""
+    @State private var message = "Loading the package list (large, please wait)…"
+    @State private var busy: String?
+
+    private static let popular = ["requests", "rich", "beautifulsoup4", "flask", "sympy", "networkx", "tabulate",
+                                  "colorama", "click", "jinja2", "python-dateutil", "tqdm", "mpmath", "pyfiglet"]
+
+    private var results: [String] {
+        let q = query.lowercased()
+        if q.isEmpty { return Self.popular }
+        // The exact name first, then other matches.
+        let exact = names.contains(q) ? [q] : []
+        return exact + Array(names.lazy.filter { $0 != q && $0.contains(q) }.prefix(100))
+    }
+
+    var body: some View {
+        List {
+            Text(message).font(.caption).foregroundStyle(.secondary)
+            ForEach(results, id: \.self) { name in
+                HStack {
+                    Text(name).font(.body.monospaced())
+                    Spacer()
+                    if busy == name { ProgressView() }
+                    else { Button("Install") { Task { await install(name) } }.buttonStyle(.bordered).disabled(busy != nil) }
+                }
+            }
+        }
+        .searchable(text: $query, prompt: "Search packages")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled(true)
+        .navigationTitle("Python packages")
+        .task { await loadNames() }
+    }
+
+    private func loadNames() async {
+        struct Index: Decodable { struct Project: Decodable { let name: String }; let projects: [Project] }
+        var request = URLRequest(url: URL(string: "https://pypi.org/simple/")!)
+        request.setValue("application/vnd.pypi.simple.v1+json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, _) = try await URLSession.shared.data(for: request)
+            names = try JSONDecoder().decode(Index.self, from: data).projects.map { $0.name.lowercased() }
+            message = "\(names.count) packages. Only pure-Python ones can be installed."
+        } catch {
+            message = "Could not load the list: \(error.localizedDescription)"
+        }
+    }
+
+    private func install(_ root: String) async {
+        struct Release: Decodable {
+            struct Info: Decodable { let requires_dist: [String]? }
+            struct File: Decodable { let filename: String; let url: URL }
+            let info: Info
+            let urls: [File]
+        }
+        busy = root
+        defer { busy = nil }
+        // NumPy and pandas come with the app when the build includes them.
+        var done: Set<String> = ["numpy", "pandas"]
+        if root == "numpy" || root == "pandas" { message = "\(root) is bundled with the app and cannot be installed here."; return }
+        var queue = [root]
+        var failed: [String] = []
+        var installed = 0
+        while let name = queue.popLast() {
+            if !done.insert(name.lowercased()).inserted { continue }
+            message = "Installing \(name)…"
+            do {
+                guard let address = URL(string: "https://pypi.org/pypi/\(name)/json") else { continue }
+                let (data, _) = try await URLSession.shared.data(from: address)
+                let release = try JSONDecoder().decode(Release.self, from: data)
+                guard let wheel = release.urls.first(where: { $0.filename.hasSuffix("-none-any.whl") }) else {
+                    failed.append("\(name) (needs compiled code)")
+                    continue
+                }
+                let (downloaded, _) = try await URLSession.shared.download(from: wheel.url)
+                let result = await PythonRuntime.shared.installWheel(at: downloaded)
+                try? FileManager.default.removeItem(at: downloaded)
+                if !result.ok { failed.append("\(name): \(result.message)"); continue }
+                installed += 1
+                for requirement in release.info.requires_dist ?? [] {
+                    // Skip optional extras and dependencies meant only for other systems.
+                    if ["extra ==", "win32", "Windows", "python_version <"].contains(where: requirement.contains) { continue }
+                    let dependency = requirement.prefix { $0.isLetter || $0.isNumber || "-_.".contains($0) }
+                    queue.append(String(dependency))
+                }
+            } catch {
+                failed.append("\(name): \(error.localizedDescription)")
+            }
+        }
+        message = failed.isEmpty ? "Installed \(root) (\(installed) package(s))."
+            : "Installed \(installed). Failed: \(failed.joined(separator: "; "))"
     }
 }

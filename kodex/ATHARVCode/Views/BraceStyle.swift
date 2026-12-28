@@ -1,11 +1,11 @@
 import SwiftUI
 
 enum BraceStyle {
-    static let violet = Color(red: 0.62, green: 0.42, blue: 1.00)
-    static let pink = Color(red: 1.00, green: 0.40, blue: 0.74)
-    static let cyan = Color(red: 0.34, green: 0.86, blue: 1.00)
-    static let mint = Color(red: 0.36, green: 1.00, blue: 0.75)
-    static let space = Color(red: 0.028, green: 0.022, blue: 0.070)
+    static let violet = Color(red: 0.95, green: 0.55, blue: 0.25)
+    static let pink = Color(red: 1.00, green: 0.68, blue: 0.34)
+    static let cyan = Color(red: 0.45, green: 0.85, blue: 0.86)
+    static let mint = Color(red: 0.360, green: 1.000, blue: 0.750)
+    static let space = Color(red: 0.055, green: 0.090, blue: 0.115)
     static let glow = LinearGradient(colors: [cyan, violet, pink], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 

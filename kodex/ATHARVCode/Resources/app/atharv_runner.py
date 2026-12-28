@@ -181,6 +181,10 @@ def run_file(path, cwd):
         for entry in (script_dir, cwd):
             if entry not in sys.path:
                 sys.path.insert(0, entry)
+        # Brace's own pygame, tkinter and turtle, ahead of the standard library copies.
+        shims = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shims")
+        if shims not in sys.path:
+            sys.path.insert(2, shims)
         site_dir = os.environ.get("ATHARV_SITE_PACKAGES")
         if site_dir and os.path.isdir(site_dir) and site_dir not in sys.path:
             sys.path.append(site_dir)

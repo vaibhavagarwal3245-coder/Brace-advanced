@@ -22,6 +22,7 @@ struct RootView: View {
                 EmptyView()
             }
         }
+        .tint(BraceStyle.cyan)
         .environmentObject(router)
     }
 }

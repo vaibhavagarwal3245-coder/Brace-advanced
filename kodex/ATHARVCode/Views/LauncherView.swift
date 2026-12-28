@@ -378,7 +378,7 @@ private enum SpaceArt {
             }
             let teal = cloud(0.12, 0.32) + cloud(0.78, 0.42) * 0.7
             let violet = cloud(0.9, 0.22) + cloud(0.72, 0.1) * 0.6
-            return (0.045 + violet * 0.55, 0.05 + teal * 0.4 + violet * 0.1, 0.15 + teal * 0.45 + violet * 0.55)
+            return (0.03 + violet * 0.65, 0.055 + teal * 0.42 + violet * 0.3, 0.085 + teal * 0.45 + violet * 0.08)
         }
     }
 }

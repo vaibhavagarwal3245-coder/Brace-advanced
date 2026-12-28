@@ -8,7 +8,7 @@ struct HTMLPreview: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.isOpaque = false
-        webView.backgroundColor = UIColor(red: 0.055, green: 0.067, blue: 0.09, alpha: 1)
+        webView.backgroundColor = UIColor(red: 0.055, green: 0.082, blue: 0.079, alpha: 1)
         webView.scrollView.backgroundColor = webView.backgroundColor
         return webView
     }

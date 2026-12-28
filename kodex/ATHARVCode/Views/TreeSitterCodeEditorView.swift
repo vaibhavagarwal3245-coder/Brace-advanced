@@ -119,35 +119,35 @@ struct TreeSitterCodeEditorView: UIViewRepresentable {
 
 private final class BraceParserTheme: Theme {
     static let shared = BraceParserTheme()
-    static let background = UIColor(red: 0.055, green: 0.047, blue: 0.098, alpha: 1)
-    static let accent = UIColor(red: 0.62, green: 0.42, blue: 1.0, alpha: 1)
-    static let selection = UIColor(red: 0.30, green: 0.22, blue: 0.48, alpha: 0.55)
+    static let background = UIColor(red: 0.047, green: 0.081, blue: 0.086, alpha: 1)
+    static let accent = UIColor(red: 0.420, green: 0.807, blue: 0.880, alpha: 1)
+    static let selection = UIColor(red: 0.220, green: 0.393, blue: 0.422, alpha: 0.55)
 
     let font = UIFont.monospacedSystemFont(ofSize: 17, weight: .regular)
-    let textColor = UIColor(red: 0.93, green: 0.91, blue: 0.99, alpha: 1)
-    let gutterBackgroundColor = UIColor(red: 0.045, green: 0.038, blue: 0.082, alpha: 1)
-    let gutterHairlineColor = UIColor(red: 0.20, green: 0.17, blue: 0.29, alpha: 1)
-    let lineNumberColor = UIColor(red: 0.48, green: 0.45, blue: 0.60, alpha: 1)
+    let textColor = UIColor(red: 0.910, green: 0.963, blue: 0.871, alpha: 1)
+    let gutterBackgroundColor = UIColor(red: 0.038, green: 0.067, blue: 0.072, alpha: 1)
+    let gutterHairlineColor = UIColor(red: 0.170, green: 0.250, blue: 0.255, alpha: 1)
+    let lineNumberColor = UIColor(red: 0.450, green: 0.550, blue: 0.528, alpha: 1)
     let lineNumberFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-    let selectedLineBackgroundColor = UIColor(red: 0.13, green: 0.11, blue: 0.22, alpha: 1)
-    let selectedLinesLineNumberColor = UIColor(red: 0.80, green: 0.72, blue: 1.0, alpha: 1)
-    let selectedLinesGutterBackgroundColor = UIColor(red: 0.10, green: 0.08, blue: 0.18, alpha: 1)
-    let invisibleCharactersColor = UIColor(red: 0.35, green: 0.31, blue: 0.46, alpha: 1)
+    let selectedLineBackgroundColor = UIColor(red: 0.110, green: 0.183, blue: 0.194, alpha: 1)
+    let selectedLinesLineNumberColor = UIColor(red: 0.720, green: 0.907, blue: 0.880, alpha: 1)
+    let selectedLinesGutterBackgroundColor = UIColor(red: 0.080, green: 0.147, blue: 0.158, alpha: 1)
+    let invisibleCharactersColor = UIColor(red: 0.310, green: 0.410, blue: 0.405, alpha: 1)
     let pageGuideHairlineColor = UIColor.clear
     let pageGuideBackgroundColor = UIColor.clear
-    let markedTextBackgroundColor = UIColor(red: 0.30, green: 0.22, blue: 0.48, alpha: 0.35)
+    let markedTextBackgroundColor = UIColor(red: 0.220, green: 0.393, blue: 0.422, alpha: 0.35)
 
     func textColor(for highlightName: String) -> UIColor? {
         let name = highlightName.lowercased()
-        if name.hasPrefix("comment") { return UIColor(red: 0.47, green: 0.50, blue: 0.66, alpha: 1) }
-        if name.hasPrefix("string") || name.hasPrefix("character") { return UIColor(red: 0.50, green: 0.97, blue: 0.72, alpha: 1) }
-        if name.hasPrefix("number") || name.hasPrefix("float") { return UIColor(red: 1.00, green: 0.78, blue: 0.40, alpha: 1) }
-        if name.hasPrefix("keyword") || name.hasPrefix("conditional") || name.hasPrefix("repeat") { return UIColor(red: 0.78, green: 0.56, blue: 1.00, alpha: 1) }
-        if name.hasPrefix("type") || name.hasPrefix("constructor") { return UIColor(red: 0.46, green: 0.86, blue: 1.00, alpha: 1) }
-        if name.hasPrefix("function") || name.hasPrefix("method") { return UIColor(red: 0.67, green: 0.80, blue: 1.00, alpha: 1) }
-        if name.hasPrefix("operator") || name.hasPrefix("punctuation") { return UIColor(red: 0.82, green: 0.79, blue: 0.94, alpha: 1) }
-        if name.hasPrefix("constant") || name.hasPrefix("boolean") { return UIColor(red: 1.00, green: 0.62, blue: 0.45, alpha: 1) }
-        if name.hasPrefix("property") || name.hasPrefix("field") { return UIColor(red: 0.90, green: 0.72, blue: 0.95, alpha: 1) }
+        if name.hasPrefix("comment") { return UIColor(red: 0.470, green: 0.607, blue: 0.581, alpha: 1) }
+        if name.hasPrefix("string") || name.hasPrefix("character") { return UIColor(red: 0.500, green: 0.970, blue: 0.720, alpha: 1) }
+        if name.hasPrefix("number") || name.hasPrefix("float") { return UIColor(red: 1.000, green: 0.780, blue: 0.400, alpha: 1) }
+        if name.hasPrefix("keyword") || name.hasPrefix("conditional") || name.hasPrefix("repeat") { return UIColor(red: 0.560, green: 0.853, blue: 0.880, alpha: 1) }
+        if name.hasPrefix("type") || name.hasPrefix("constructor") { return UIColor(red: 0.460, green: 0.860, blue: 1.000, alpha: 1) }
+        if name.hasPrefix("function") || name.hasPrefix("method") { return UIColor(red: 0.670, green: 0.800, blue: 1.000, alpha: 1) }
+        if name.hasPrefix("operator") || name.hasPrefix("punctuation") { return UIColor(red: 0.790, green: 0.890, blue: 0.827, alpha: 1) }
+        if name.hasPrefix("constant") || name.hasPrefix("boolean") { return UIColor(red: 1.000, green: 0.620, blue: 0.450, alpha: 1) }
+        if name.hasPrefix("property") || name.hasPrefix("field") { return UIColor(red: 0.720, green: 0.873, blue: 0.836, alpha: 1) }
         return nil
     }
 

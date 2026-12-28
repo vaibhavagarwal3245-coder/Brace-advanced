@@ -3,16 +3,16 @@ import UIKit
 
 /// Editor colours: ink-violet background with neon syntax colours.
 private enum VSCodeTheme {
-    static let background = UIColor(red: 0.055, green: 0.047, blue: 0.098, alpha: 1)
-    static let foreground = UIColor(red: 0.93, green: 0.91, blue: 0.99, alpha: 1)
-    static let comment    = UIColor(red: 0.47, green: 0.50, blue: 0.66, alpha: 1)
-    static let string     = UIColor(red: 0.50, green: 0.97, blue: 0.72, alpha: 1)
-    static let number     = UIColor(red: 1.00, green: 0.78, blue: 0.40, alpha: 1)
-    static let keyword    = UIColor(red: 0.78, green: 0.56, blue: 1.00, alpha: 1)
-    static let control    = UIColor(red: 1.00, green: 0.45, blue: 0.74, alpha: 1)
-    static let typeName   = UIColor(red: 0.46, green: 0.86, blue: 1.00, alpha: 1)
-    static let function   = UIColor(red: 0.67, green: 0.80, blue: 1.00, alpha: 1)
-    static let preprocess = UIColor(red: 1.00, green: 0.62, blue: 0.45, alpha: 1)
+    static let background = UIColor(red: 0.047, green: 0.081, blue: 0.086, alpha: 1)
+    static let foreground = UIColor(red: 0.910, green: 0.963, blue: 0.871, alpha: 1)
+    static let comment    = UIColor(red: 0.470, green: 0.607, blue: 0.581, alpha: 1)
+    static let string     = UIColor(red: 0.500, green: 0.970, blue: 0.720, alpha: 1)
+    static let number     = UIColor(red: 1.000, green: 0.780, blue: 0.400, alpha: 1)
+    static let keyword    = UIColor(red: 0.560, green: 0.853, blue: 0.880, alpha: 1)
+    static let control    = UIColor(red: 1.000, green: 0.600, blue: 0.270, alpha: 1)
+    static let typeName   = UIColor(red: 0.460, green: 0.860, blue: 1.000, alpha: 1)
+    static let function   = UIColor(red: 0.670, green: 0.800, blue: 1.000, alpha: 1)
+    static let preprocess = UIColor(red: 1.000, green: 0.620, blue: 0.450, alpha: 1)
 }
 
 struct CodeEditorView: UIViewRepresentable {
@@ -292,7 +292,7 @@ struct ConsoleTextView: UIViewRepresentable {
         view.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
-        view.tintColor = UIColor(red: 0.62, green: 0.42, blue: 1.0, alpha: 1)
+        view.tintColor = UIColor(red: 0.420, green: 0.807, blue: 0.880, alpha: 1)
         return view
     }
 

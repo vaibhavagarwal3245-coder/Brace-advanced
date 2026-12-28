@@ -32,12 +32,12 @@ struct ContentView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     // Palette: ink-violet surfaces with an electric violet / hot pink / mint accent set.
-    private static let accent = Color(red: 0.62, green: 0.42, blue: 1.00)
-    private static let pink = Color(red: 1.00, green: 0.40, blue: 0.74)
-    private static let mint = Color(red: 0.36, green: 1.00, blue: 0.75)
-    private static let bgMain = Color(red: 0.055, green: 0.047, blue: 0.098)
-    private static let bgPanel = Color(red: 0.080, green: 0.068, blue: 0.140)
-    private static let bgBar = Color(red: 0.098, green: 0.083, blue: 0.170)
+    private static let accent = Color(red: 0.420, green: 0.807, blue: 0.880)
+    private static let pink = Color(red: 1.000, green: 0.600, blue: 0.270)
+    private static let mint = Color(red: 0.360, green: 1.000, blue: 0.750)
+    private static let bgMain = Color(red: 0.047, green: 0.081, blue: 0.086)
+    private static let bgPanel = Color(red: 0.068, green: 0.116, blue: 0.123)
+    private static let bgBar = Color(red: 0.083, green: 0.141, blue: 0.150)
     private static let glow = LinearGradient(colors: [accent, pink], startPoint: .leading, endPoint: .trailing)
 
     private var selectedName: String { store.selectedFile?.lastPathComponent ?? "No file open" }
@@ -112,7 +112,7 @@ struct ContentView: View {
                 }
                 statusBar
             }
-            .background(LinearGradient(colors: [Self.bgMain, Color(red: 0.085, green: 0.055, blue: 0.16)],
+            .background(LinearGradient(colors: [Self.bgMain, Color(red: 0.055, green: 0.125, blue: 0.141)],
                                        startPoint: .top, endPoint: .bottom))
             .onAppear { enterSQLScreenIfNeeded() }
             .onChange(of: store.selectedFile) { _ in enterSQLScreenIfNeeded() }

@@ -12,14 +12,18 @@ struct IntroAnimationView: View {
     private static let duration = 10.0
 
     var body: some View {
-        ZStack {
-            ReactorScene(still: reduceMotion).accessibilityHidden(true)
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
-                logo(t: reduceMotion ? Self.duration : timeline.date.timeIntervalSince(start) - 2.6)
+        GeometryReader { proxy in
+            ZStack {
+                // Half height in reference pixels, so the 1280 x 800 layout always fits.
+                ReactorScene(still: reduceMotion, half: Double(max(400, 640 * proxy.size.height / max(proxy.size.width, 1))))
+                IntroHUD(still: reduceMotion).allowsHitTesting(false)
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+                    logo(t: reduceMotion ? Self.duration : timeline.date.timeIntervalSince(start) - 2.6)
+                }
             }
+            .accessibilityElement(children: .ignore)
         }
         .ignoresSafeArea()
-        .overlay { IntroHUD(still: reduceMotion).allowsHitTesting(false).accessibilityHidden(true) }
         .task {
             start = Date()
             let seconds = reduceMotion ? 1.8 : Self.duration
@@ -62,153 +66,99 @@ struct IntroAnimationView: View {
     }
 }
 
-/// Exploded reactor in real 3D: dotted rings, end coils and a dense core on a diagonal axis.
+/// The exploded reactor built by scripts/make_intro.py: points and lines in true 3D.
 private struct ReactorScene: UIViewRepresentable {
     let still: Bool
+    let half: Double
+
+    func updateUIView(_ view: SCNView, context: Context) { view.pointOfView?.camera?.orthographicScale = half }
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
         let scene = SCNScene()
         view.scene = scene
-        view.backgroundColor = UIColor(red: 0.055, green: 0.090, blue: 0.115, alpha: 1)
+        view.backgroundColor = UIColor(red: 0.055, green: 0.09, blue: 0.115, alpha: 1)
         view.antialiasingMode = .multisampling4X
-
-        let teal = UIColor(red: 0.45, green: 0.80, blue: 0.82, alpha: 1)
-        let orange = UIColor(red: 0.95, green: 0.55, blue: 0.25, alpha: 1)
-        let pale = UIColor(white: 0.75, alpha: 1)
-
-        func paint(_ geometry: SCNGeometry, _ color: UIColor) -> SCNNode {
-            let material = SCNMaterial()
-            material.lightingModel = .constant
-            material.diffuse.contents = color
-            geometry.materials = [material]
-            return SCNNode(geometry: geometry)
-        }
-        func ring(_ radius: CGFloat, _ pipe: CGFloat, _ color: UIColor, z: Float = 0) -> SCNNode {
-            let node = paint(SCNTorus(ringRadius: radius, pipeRadius: pipe), color)
-            node.eulerAngles.x = .pi / 2
-            node.position.z = z
-            return node
-        }
-        // Thousands of tiny points are cheap as one geometry.
-        func cloud(_ points: [SCNVector3], _ color: UIColor) -> SCNNode {
-            let element = SCNGeometryElement(indices: (0..<Int32(points.count)).map { $0 }, primitiveType: .point)
-            element.pointSize = 0.035
-            element.minimumPointScreenSpaceRadius = 0.8
-            element.maximumPointScreenSpaceRadius = 2.2
-            return paint(SCNGeometry(sources: [SCNGeometrySource(vertices: points)], elements: [element]), color)
-        }
-        func random(_ i: Int, _ k: Double) -> Float { Float(SpaceRenderer.unit(Double(i) * k + k)) }
-        func dotted(_ radius: Float, _ count: Int, spread: Float, depth: Float) -> [SCNVector3] {
-            (0..<count).map { i in
-                let a = Float(i) / Float(count) * 2 * .pi
-                let r = radius + (random(i, 3.1) - 0.5) * spread
-                return SCNVector3(cos(a) * r, sin(a) * r, (random(i, 7.7) - 0.5) * depth)
-            }
-        }
-        func disc(_ radius: Float) -> SCNNode {
-            let node = SCNNode()
-            let r = CGFloat(radius)
-            for (scale, pipe, color) in [(1.0, 0.012, teal), (0.9, 0.035, teal.withAlphaComponent(0.35)), (0.78, 0.012, pale),
-                                         (0.66, 0.025, orange), (0.60, 0.010, teal), (0.45, 0.008, pale.withAlphaComponent(0.5))] {
-                node.addChildNode(ring(r * scale, pipe, color))
-            }
-            node.addChildNode(cloud(dotted(radius * 1.12, 240, spread: 0.06, depth: 0.1), teal))
-            node.addChildNode(cloud(dotted(radius * 1.26, 110, spread: 0.04, depth: 0.05), pale))
-            node.addChildNode(cloud(dotted(radius * 0.84, 500, spread: radius * 0.1, depth: 0.2), teal.withAlphaComponent(0.8)))
-            node.addChildNode(cloud(dotted(radius * 0.72, 220, spread: radius * 0.05, depth: 0.3), orange))
-            let tooth = paint(SCNBox(width: 0.025, height: 0.14, length: 0.08, chamferRadius: 0), teal.withAlphaComponent(0.8))
-            let bolt = paint(SCNTorus(ringRadius: 0.07, pipeRadius: 0.015), pale)
-            bolt.eulerAngles.x = .pi / 2
-            for i in 0..<72 {
-                let a = Float(i) / 72 * 2 * .pi
-                let part = tooth.clone()
-                part.position = SCNVector3(cos(a) * radius * 1.04, sin(a) * radius * 1.04, 0)
-                part.eulerAngles.z = a - .pi / 2
-                node.addChildNode(part)
-                if i % 6 == 0 {
-                    let knob = bolt.clone()
-                    knob.position = SCNVector3(cos(a) * radius * 0.95, sin(a) * radius * 0.95, 0.12)
-                    node.addChildNode(knob)
-                }
-            }
-            return node
-        }
-        // The ribbed cylinder near each end.
-        func coil() -> SCNNode {
-            let node = SCNNode()
-            for i in 0..<14 { node.addChildNode(ring(0.55, 0.04, i % 4 == 0 ? teal : orange, z: Float(i) * 0.11 - 0.7)) }
-            node.addChildNode(cloud((0..<700).map { i in
-                let a = random(i, 1.3) * 2 * .pi
-                return SCNVector3(cos(a) * 0.62, sin(a) * 0.62, random(i, 2.9) * 1.5 - 0.75)
-            }, orange))
-            return node
-        }
-
         let camera = SCNCamera()
+        camera.usesOrthographicProjection = true
+        camera.orthographicScale = half
+        camera.zFar = 4000
         camera.wantsHDR = true
-        camera.bloomIntensity = 0.6
-        camera.bloomThreshold = 0.55
+        camera.wantsExposureAdaptation = false
+        camera.bloomIntensity = 0.7
+        camera.bloomThreshold = 0.45
         camera.bloomBlurRadius = 6
-        camera.fieldOfView = 46
-        camera.projectionDirection = .horizontal
         let eye = SCNNode()
         eye.camera = camera
-        eye.position = SCNVector3(0, 0, 22)
+        eye.position = SCNVector3(0, 0, 1500)
         scene.rootNode.addChildNode(eye)
-
-        let machine = SCNNode()
-        // Lower-left end is nearer the viewer, upper-right end farther, as in the reference.
-        machine.simdOrientation = simd_quatf(from: simd_float3(0, 0, 1), to: simd_normalize(simd_float3(0.74, 0.42, -0.53)))
-        scene.rootNode.addChildNode(machine)
-
-        let parts: [(node: SCNNode, z: Float)] = [
-            (disc(0.9), -9.2), (disc(1.1), -8.4), (coil(), -7.2), (disc(1.3), -6.2), (disc(2.5), -5.0), (disc(3.0), -4.2), (disc(2.4), -3.4),
-            (disc(2.6), 3.4), (disc(3.3), 4.3), (disc(2.9), 5.1), (disc(1.8), 6.1), (coil(), 7.2), (disc(1.1), 8.4), (disc(0.8), 9.2),
-        ]
-        for (index, part) in parts.enumerated() {
-            machine.addChildNode(part.node)
-            if still { part.node.position.z = part.z; continue }
-            part.node.position.z = part.z * 3
-            part.node.opacity = 0
-            let delay = 0.3 + Double(abs(part.z)) * 0.08
-            let arrive = SCNAction.group([.move(to: SCNVector3(0, 0, part.z), duration: 1.6), .fadeIn(duration: 1.2)])
-            arrive.timingMode = .easeOut
-            let collapse = SCNAction.group([.move(to: SCNVector3(0, 0, part.z * 0.05), duration: 1.0), .fadeOpacity(to: 0.12, duration: 1.0)])
-            collapse.timingMode = .easeIn
-            part.node.runAction(.sequence([.wait(duration: delay), arrive, .wait(duration: 5.2 - delay), collapse]))
-            part.node.runAction(.repeatForever(.rotateBy(x: 0, y: 0, z: index % 2 == 0 ? 0.6 : -0.6, duration: 3)))
-        }
-
-        // Core: a lumpy orange ball of points between two flanges.
-        let core = SCNNode()
-        func lump(_ count: Int, _ k: Double) -> [SCNVector3] {
-            (0..<count).map { i in
-                let a = random(i, k) * 2 * .pi
-                let y = random(i, k + 1.7) * 2 - 1
-                let x = cos(a) * sqrt(1 - y * y), z = sin(a) * sqrt(1 - y * y)
-                let d = 1.35 * (0.75 + 0.25 * sin(x * 7) * sin(y * 6) * sin(z * 8) + 0.2 * random(i, k + 3.3))
-                return SCNVector3(x * d, y * d, z * d * 1.15)
-            }
-        }
-        core.addChildNode(cloud(lump(5000, 1.9), orange))
-        core.addChildNode(cloud(lump(1500, 5.3), teal))
-        for z: Float in [-1.8, -1.55, 1.55, 1.8] {
-            core.addChildNode(ring(1.1, 0.05, abs(z) > 1.6 ? teal : orange, z: z))
-            let rim = cloud(dotted(1.25, 200, spread: 0.1, depth: 0.1), pale)
-            rim.position.z = z
-            core.addChildNode(rim)
-        }
-        machine.addChildNode(core)
-        if !still {
-            core.runAction(.repeatForever(.rotateBy(x: 0, y: 0, z: 2 * .pi, duration: 14)))
-            eye.runAction(.move(to: SCNVector3(0, 0, 20), duration: 9))
-        }
+        view.pointOfView = eye
         view.isPlaying = !still
+
+        guard let url = Bundle.main.url(forResource: "reactor", withExtension: "bin", subdirectory: "app/intro"),
+              let data = try? Data(contentsOf: url) else { return view }
+        var offset = 0
+        func int() -> Int {
+            defer { offset += 4 }
+            return Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: Int32.self) })
+        }
+        func float() -> Float { Float(bitPattern: UInt32(bitPattern: Int32(int()))) }
+
+        // Same colours as the script, already dimmed because they are added together.
+        let colors: [(CGFloat, CGFloat, CGFloat)] = [(0.17, 0.34, 0.35), (0.08, 0.19, 0.22), (0.52, 0.29, 0.12),
+                                                    (0.22, 0.24, 0.25), (0.12, 0.14, 0.16)]
+        let materials = colors.map { color -> SCNMaterial in
+            let material = SCNMaterial()
+            material.lightingModel = .constant
+            material.diffuse.contents = UIColor(red: color.0, green: color.1, blue: color.2, alpha: 1)
+            material.blendMode = .add
+            material.writesToDepthBuffer = false
+            return material
+        }
+        // Rings are tilted so they look like the reference: axis rising at 30 degrees.
+        let angle: Float = .pi / 6, k: Float = 0.62, flat = sqrt(1 - k * k)
+        let axis = simd_float3(flat * cos(angle), flat * sin(angle), -k)
+        let side = simd_float3(-sin(angle), cos(angle), 0)
+        let tilt = simd_quatf(simd_float3x3(columns: (side, simd_cross(axis, side), axis)))
+        let center = SCNVector3(-30, -20, 0)
+
+        for _ in 0..<int() {
+            let x = Float(int()), y = Float(int()), spin = CGFloat(int()) / 1000
+            let holder = SCNNode(), body = SCNNode()
+            holder.simdOrientation = tilt
+            holder.addChildNode(body)
+            for _ in 0..<int() {
+                let color = int(), kind = int(), count = int()
+                var vertices: [SCNVector3] = []
+                vertices.reserveCapacity(count)
+                for _ in 0..<count { vertices.append(SCNVector3(float(), float(), float())) }
+                let element = SCNGeometryElement(indices: Array(0..<Int32(count)), primitiveType: kind == 0 ? .point : .line)
+                if kind == 0 {
+                    element.pointSize = 1.6
+                    element.minimumPointScreenSpaceRadius = 0.6
+                    element.maximumPointScreenSpaceRadius = 2
+                }
+                let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices)], elements: [element])
+                geometry.materials = [materials[color]]
+                body.addChildNode(SCNNode(geometry: geometry))
+            }
+            scene.rootNode.addChildNode(holder)
+            let home = SCNVector3(x - 640, 400 - y, 0)
+            if still { holder.position = home; continue }
+            // Burst out of the core, keep turning, then fall back in before the logo.
+            holder.position = center
+            holder.opacity = 0
+            holder.scale = SCNVector3(0.35, 0.35, 0.35)
+            let delay = Double(abs(x - 610)) / 1000
+            let out = SCNAction.group([.move(to: home, duration: 1.8), .fadeIn(duration: 0.8), .scale(to: 1, duration: 1.8)])
+            out.timingMode = .easeInEaseOut
+            let back = SCNAction.group([.move(to: center, duration: 0.9), .scale(to: 0.25, duration: 0.9), .fadeOpacity(to: 0.1, duration: 0.9)])
+            back.timingMode = .easeIn
+            holder.runAction(.sequence([.wait(duration: delay), out, .wait(duration: 4.4 - delay), back]))
+            body.runAction(.repeatForever(.rotateBy(x: 0, y: 0, z: spin, duration: 1)))
+        }
         return view
     }
-
-    func updateUIView(_ view: SCNView, context: Context) {}
 }
 
 /// Data panels around the reactor, laid out on the reference picture's 1280 x 800 grid.
@@ -218,7 +168,18 @@ private struct IntroHUD: View {
         TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: still)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
-                context.scaleBy(x: size.width / 1280, y: size.height / 800)
+                let fit = min(size.width / 1280, size.height / 800)
+                context.translateBy(x: (size.width - 1280 * fit) / 2, y: (size.height - 800 * fit) / 2)
+                context.scaleBy(x: fit, y: fit)
+                // Large instrument arcs turning behind the right-hand rings.
+                for (radius, speed) in [(212.0, 0.15), (196.0, -0.25)] {
+                    var arc = context
+                    arc.translateBy(x: 875, y: 262)
+                    arc.rotate(by: .radians(t * speed))
+                    arc.stroke(Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)),
+                               with: .color(.white.opacity(0.18)),
+                               style: StrokeStyle(lineWidth: 1.5, dash: [CGFloat(radius), 40, 6, 40]))
+                }
                 let teal = Color(red: 0.45, green: 0.85, blue: 0.86)
                 let panel = Color(red: 0.05, green: 0.25, blue: 0.28).opacity(0.7)
                 func text(_ string: String, _ x: Double, _ y: Double, _ points: Double = 9, _ color: Color = .white.opacity(0.55)) {

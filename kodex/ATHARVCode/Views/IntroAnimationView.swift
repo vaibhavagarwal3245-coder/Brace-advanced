@@ -18,15 +18,7 @@ struct IntroAnimationView: View {
             }
         }
         .ignoresSafeArea()
-        .overlay(alignment: .bottomTrailing) {
-            Button("Skip intro", action: onFinish)
-                .font(.system(.body, design: .rounded).weight(.semibold))
-                .padding(.horizontal, 20).padding(.vertical, 11)
-                .background(.white.opacity(0.10), in: Capsule())
-                .overlay(Capsule().stroke(.white.opacity(0.25)))
-                .foregroundStyle(.white)
-                .padding(28)
-        }
+        .overlay { IntroSides(still: reduceMotion).allowsHitTesting(false).accessibilityHidden(true) }
         .task {
             start = Date()
             let seconds = reduceMotion ? 1.8 : Self.duration
@@ -144,14 +136,14 @@ private struct ReactorScene: UIViewRepresentable {
         }
 
         let core = SCNNode()
-        let spark = SCNSphere(radius: 0.035)
+        let spark = SCNSphere(radius: 0.028)
         spark.segmentCount = 6
         let hot = glow(spark, orange)
         for i in 0..<500 {
             let seed = Double(i) + 1
             let a = Float(SpaceRenderer.unit(seed)) * 2 * .pi
             let y = Float(SpaceRenderer.unit(seed * 3)) * 2 - 1
-            let d = Float(0.7 + 0.6 * SpaceRenderer.unit(seed * 7))
+            let d = Float(0.4 + 0.35 * SpaceRenderer.unit(seed * 7))
             let node = hot.clone()
             node.position = SCNVector3(cos(a) * sqrt(1 - y * y) * d, y * d, sin(a) * sqrt(1 - y * y) * d)
             core.addChildNode(node)
@@ -166,4 +158,34 @@ private struct ReactorScene: UIViewRepresentable {
     }
 
     func updateUIView(_ view: SCNView, context: Context) {}
+}
+
+/// Small moving gauges and rings down both sides of the intro.
+private struct IntroSides: View {
+    let still: Bool
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: still)) { timeline in
+            Canvas { context, size in
+                let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+                for side in [0.0, 1.0] {
+                    let x = side == 0 ? 24.0 : size.width - 74
+                    for i in 0..<14 {
+                        let length = 10 + 40 * abs(sin(t * 1.7 + Double(i) * 0.6 + side))
+                        context.fill(Path(CGRect(x: x, y: size.height * 0.36 + Double(i) * 11, width: length, height: 3)),
+                                     with: .color((i % 5 == 0 ? Color.orange : BraceStyle.cyan).opacity(0.6)))
+                    }
+                    for (i, height) in [0.22, 0.78].enumerated() {
+                        for r in [14.0, 24.0] {
+                            var ring = context
+                            ring.translateBy(x: x + 25, y: size.height * height)
+                            ring.rotate(by: .radians(t * (r > 20 ? -0.8 : 1.4) + Double(i)))
+                            ring.stroke(Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)),
+                                        with: .color(BraceStyle.cyan.opacity(0.55)),
+                                        style: StrokeStyle(lineWidth: 1.5, dash: [CGFloat(r), 8, 3, 8]))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

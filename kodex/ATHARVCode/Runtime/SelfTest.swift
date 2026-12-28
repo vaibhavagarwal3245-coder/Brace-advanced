@@ -170,6 +170,20 @@ enum SelfTest {
                          """,
                          mustContain: ["install True", "value 99", "remove True"]))
 
+        list.append(Case(name: "py-version", file: "main.py", source: "import sys\nprint('version', sys.version_info[0], sys.version_info[1])\n",
+                         mustContain: ["version 3 14"]))
+        list.append(Case(name: "py-numpy", file: "main.py",
+                         source: "import numpy as np\na = np.arange(6).reshape(2, 3)\nprint('sum', int(a.sum()))\nprint('dot', (a @ a.T).tolist())\n"
+                               + "x = np.linalg.solve(np.array([[2.0, 1.0], [1.0, 3.0]]), np.array([3.0, 5.0]))\nprint('solve', np.round(x, 2).tolist())\n",
+                         mustContain: ["sum 15", "dot [[5, 14], [14, 50]]", "solve [0.8, 1.4]"]))
+        list.append(Case(name: "py-pandas", file: "main.py",
+                         source: "import io, pandas as pd\ndf = pd.DataFrame({'team': ['a', 'b', 'a'], 'score': [1, 2, 3]})\n"
+                               + "print('groups', df.groupby('team')['score'].sum().to_dict())\nprint('csv', int(pd.read_csv(io.StringIO('x,y\\n1,2\\n3,4'))['y'].sum()))\n"
+                               + "print('dates', pd.to_datetime('2026-12-28').day_name())\n",
+                         mustContain: ["groups {'a': 4, 'b': 2}", "csv 6", "dates Monday"]))
+        list.append(Case(name: "py-numpy-second-run", file: "main.py", source: "import numpy, sys\nprint('again', int(numpy.ones(3).sum()))\n",
+                         mustContain: ["again 3"]))
+
         // ---------------- C ----------------
         list.append(Case(name: "c-hello", file: "main.c",
                          source: "#include <stdio.h>\nint main(void){ printf(\"hello from c %d\\n\", 6*7); return 0; }\n",

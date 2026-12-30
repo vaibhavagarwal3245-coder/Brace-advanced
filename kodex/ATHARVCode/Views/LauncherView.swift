@@ -152,6 +152,9 @@ private struct SolarSystem: UIViewRepresentable {
             geometry.firstMaterial?.isDoubleSided = true
             return SCNNode(geometry: geometry)
         }
+        func art(_ name: String) -> UIImage {
+            Bundle.main.path(forResource: name, ofType: "png", inDirectory: "app/space").flatMap(UIImage.init(contentsOfFile:)) ?? UIImage()
+        }
         func label(_ text: String, height: Float) -> SCNNode {
             let shape = SCNText(string: text, extrusionDepth: 0)
             shape.font = UIFont.systemFont(ofSize: 12, weight: .bold)
@@ -168,8 +171,15 @@ private struct SolarSystem: UIViewRepresentable {
             if !still { node.runAction(.repeatForever(.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: seconds))) }
         }
 
+        let fill = SCNNode()
+        fill.light = SCNLight()
+        fill.light?.type = .directional
+        fill.light?.intensity = 350
+        fill.eulerAngles.x = -0.5
+        root.addChildNode(fill)
+
         // Sun: turbulent surface plus a breathing corona that always faces the camera.
-        let sun = flat(SCNSphere(radius: 2.1), SpaceArt.sun())
+        let sun = flat(SCNSphere(radius: 2.1), art("sun"))
         sun.name = "files"
         spin(sun, 40)
         root.addChildNode(sun)
@@ -218,18 +228,26 @@ private struct SolarSystem: UIViewRepresentable {
             holder.name = item.name
             holder.position.x = distance
             let sphere = SCNSphere(radius: look.size)
-            sphere.firstMaterial?.diffuse.contents = SpaceArt.planet(look.base, look.band, seed: Double(i))
+            sphere.segmentCount = 96
+            sphere.firstMaterial?.diffuse.contents = art(["c", "cpp", "python", "sql", "html", "javascript", "swift", "lua"][i])
             sphere.firstMaterial?.lightingModel = .lambert
             let body = SCNNode(geometry: sphere)
-            spin(body, 8)
+            spin(body, 14)
             holder.addChildNode(body)
+            // Atmosphere: a soft rim of light around the planet.
+            let air = flat(SCNPlane(width: look.size * 4, height: look.size * 4), art("glow"))
+            air.geometry?.firstMaterial?.multiply.contents = look.orbit
+            air.geometry?.firstMaterial?.blendMode = .add
+            air.geometry?.firstMaterial?.writesToDepthBuffer = false
+            air.opacity = 0.5
+            air.constraints = [SCNBillboardConstraint()]
+            holder.addChildNode(air)
             if look.rings {
-                for (k, scale) in [1.35, 1.55, 1.72].enumerated() {
-                    let ring = flat(SCNTorus(ringRadius: look.size * scale, pipeRadius: k == 1 ? 0.045 : 0.018),
-                                    look.band.withAlphaComponent(0.65))
-                    ring.eulerAngles.x = 0.3
-                    holder.addChildNode(ring)
-                }
+                let ring = flat(SCNPlane(width: look.size * 4, height: look.size * 4), art("ring"))
+                ring.geometry?.firstMaterial?.multiply.contents = look.band
+                ring.geometry?.firstMaterial?.writesToDepthBuffer = false
+                ring.eulerAngles.x = -.pi / 2 + 0.3
+                holder.addChildNode(ring)
             }
             holder.addChildNode(label(item.name, height: Float(look.size) + 0.3))
             pivot.addChildNode(holder)
@@ -310,30 +328,6 @@ private enum SpaceArt {
                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
         }
         return image.map { UIImage(cgImage: $0) } ?? UIImage()
-    }
-
-    static func sun() -> UIImage {
-        paint(384, 192) { u, v in
-            let warp = noise(u * 14, v * 14)
-            let n = noise(u * 24 + warp * 3, v * 24 + warp * 3)
-            let heat = max(0, min(1, (n - 0.3) * 2.2))
-            return (0.85 + heat * 0.3, 0.25 + heat * 0.7, heat * heat * 0.45)
-        }
-    }
-
-    static func planet(_ base: UIColor, _ band: UIColor, seed: Double) -> UIImage {
-        var a: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0), b = a
-        base.getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3)
-        band.getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3)
-        return paint(256, 128) { u, v in
-            let n = noise(u * 8 + seed * 9, v * 8)
-            let stripe = 0.5 + 0.5 * sin(v * 34 + n * 7 + seed)
-            let m = stripe * 0.75
-            let shade = 0.75 + n * 0.5
-            return ((Double(a.0) * (1 - m) + Double(b.0) * m) * shade,
-                    (Double(a.1) * (1 - m) + Double(b.1) * m) * shade,
-                    (Double(a.2) * (1 - m) + Double(b.2) * m) * shade)
-        }
     }
 
     /// Orange glow on black; drawn with additive blending, so black is invisible.

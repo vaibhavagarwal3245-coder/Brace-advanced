@@ -79,6 +79,8 @@ private struct ReactorScene: UIViewRepresentable {
         view.scene = scene
         view.backgroundColor = UIColor(red: 0.055, green: 0.09, blue: 0.115, alpha: 1)
         view.antialiasingMode = .multisampling4X
+        scene.background.contents = Bundle.main.path(forResource: "backdrop", ofType: "png", inDirectory: "app/intro")
+            .flatMap(UIImage.init(contentsOfFile:))
         let camera = SCNCamera()
         camera.usesOrthographicProjection = true
         camera.orthographicScale = half
@@ -216,6 +218,37 @@ private struct IntroHUD: View {
                     let v = 2 + abs(sin(Double(i) * 0.5 + t * 5) * SpaceRenderer.unit(Double(i))) * 18
                     box(795 + Double(i) * 3, 779 - v / 2, 1.5, v, teal.opacity(0.7))
                 }
+                for i in 0..<5 {
+                    box(Double(i * 7), 28 + Double(i) * 8, 30 + 40 * SpaceRenderer.unit(Double(i) + floor(t * 2)), 2, teal.opacity(0.6))
+                }
+                text("TIME TO WRITE SOME CODE", 2, 109, 7, teal)
+                text("OFFLINE WORKSPACE", 2, 118, 7, teal)
+                let code = ["{", "  int status = BRACE_OK;        // RETURN CODE", "  // LOAD EVERY LANGUAGE ENGINE ON THIS IPAD"]
+                for (i, line) in code.enumerated() {
+                    text(String(line.prefix(Int(t.truncatingRemainder(dividingBy: 6) * 30))), 175, 171 + Double(i) * 13, 7)
+                }
+                for (i, r) in [12.0, 20, 28, 36].enumerated() {
+                    var gauge = context
+                    gauge.translateBy(x: 405, y: 100)
+                    gauge.rotate(by: .radians(t * (i % 2 == 0 ? 0.8 : -0.5) + Double(i)))
+                    gauge.stroke(Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)), with: .color(teal.opacity(0.35)),
+                                 style: StrokeStyle(lineWidth: 1, dash: [CGFloat(r * 3), 9, 3, 9]))
+                }
+                for i in 0..<6 {
+                    let x = 18 + Double(i) * 10, y = 432 - Double(i) * 20 + sin(t * 2 + Double(i)) * 3
+                    context.fill(Path(ellipseIn: CGRect(x: x - 11, y: y - 11, width: 22, height: 22)), with: .radialGradient(
+                        Gradient(colors: [.white.opacity(0.9), .gray.opacity(0.15)]),
+                        center: CGPoint(x: x - 3, y: y - 3), startRadius: 0, endRadius: 13))
+                }
+                text("ATOM_VIEW", 0, 448, 11, teal)
+                text("SYNTAX ENGINE", 0, 461, 7)
+                for i in 0..<10 { box(Double(i) * 10, 526, 8, 5, teal.opacity(SpaceRenderer.unit(Double(i) + floor(t * 4)))) }
+                for (i, line) in ["C   = COMPILED ON DEVICE", "PY  = PYTHON RUNTIME", "SQL = SQLITE DATABASE", "JS  = RUNS INSIDE HTML"].enumerated() {
+                    text(line, 720, 692 + Double(i) * 9, 6)
+                    text(number(i + 300, 999999), 1070, 668 + Double(i) * 9, 6)
+                }
+                for i in 1...5 { text("\(i)", 785, 755 + Double(i) * 7, 6) }
+                text("DNA", 1258, 668, 11, teal)
                 text("31°", 2, 757, 24, teal)
                 box(0, 776, 697, 1, .white.opacity(0.2))
                 text("SECTION NAME", 645, 784, 7)

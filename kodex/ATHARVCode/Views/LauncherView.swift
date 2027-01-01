@@ -153,7 +153,7 @@ private struct SolarSystem: UIViewRepresentable {
             return SCNNode(geometry: geometry)
         }
         func art(_ name: String) -> UIImage {
-            Bundle.main.path(forResource: name, ofType: "png", inDirectory: "app/space").flatMap(UIImage.init(contentsOfFile:)) ?? UIImage()
+            BundledFile.image("app/space/\(name).png") ?? UIImage()
         }
         func label(_ text: String, height: Float) -> SCNNode {
             let shape = SCNText(string: text, extrusionDepth: 0)

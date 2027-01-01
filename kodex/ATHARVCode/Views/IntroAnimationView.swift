@@ -79,8 +79,7 @@ private struct ReactorScene: UIViewRepresentable {
         view.scene = scene
         view.backgroundColor = UIColor(red: 0.055, green: 0.09, blue: 0.115, alpha: 1)
         view.antialiasingMode = .multisampling4X
-        scene.background.contents = Bundle.main.path(forResource: "backdrop", ofType: "png", inDirectory: "app/intro")
-            .flatMap(UIImage.init(contentsOfFile:))
+        scene.background.contents = BundledFile.image("app/intro/backdrop.png")
         let camera = SCNCamera()
         camera.usesOrthographicProjection = true
         camera.orthographicScale = half
@@ -97,8 +96,14 @@ private struct ReactorScene: UIViewRepresentable {
         view.pointOfView = eye
         view.isPlaying = !still
 
-        guard let url = Bundle.main.url(forResource: "reactor", withExtension: "bin", subdirectory: "app/intro"),
-              let data = try? Data(contentsOf: url) else { return view }
+        guard let url = BundledFile.url("app/intro/reactor.bin"), let data = try? Data(contentsOf: url) else {
+            // Say so on screen instead of leaving the middle silently empty.
+            let note = UILabel(frame: CGRect(x: 40, y: 40, width: 600, height: 30))
+            note.text = "Missing file: app/intro/reactor.bin"
+            note.textColor = .systemRed
+            view.addSubview(note)
+            return view
+        }
         var offset = 0
         func int() -> Int {
             defer { offset += 4 }
@@ -258,4 +263,14 @@ private struct IntroHUD: View {
             }
         }
     }
+}
+
+/// Files shipped in the app folder, found by direct path like the Python runtime does.
+enum BundledFile {
+    static func url(_ path: String) -> URL? {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent(path),
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
+    }
+    static func image(_ path: String) -> UIImage? { url(path).flatMap { UIImage(contentsOfFile: $0.path) } }
 }
